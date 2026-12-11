@@ -824,3 +824,85 @@ the editor's current-line background and selected grid cells/rows after focus
 leaves the grid. Unset roles inherit the live `GridRowAlt`. MC Retro retains
 its darker shade for both highlights while ordinary grid rows share `PanelBg`.
 Text selection and focused grid selection keep their existing styles.
+
+## Design-principle detail moved from the README
+
+The README keeps one line per principle; the longer text is here.
+
+**Geometry via `core.Rect`.** Widgets store a `core.Rect` and expose
+`SetBounds(x, y, w, h)`; containers (`PanelManager`, `Splitter`) compute child
+rects and hand them down. Two shapes differ, both one row high: the
+`widgets` leaf inputs (`Button`, `CheckBox`, `DropDown`, `InputField`,
+`RadioBox`) take `SetBounds(x, y)`, their width fixed by their label or by
+`SetWidth`; `MenuBar` and `Toolbar` take `SetBounds(x, y, w)`.
+**An animation is a function of elapsed time, not a timer.** `widgets.Spinner`
+(catalogue: `SpinnerBraille`, `SpinnerCodex`, …; `widgets.Spinners`,
+`SpinnerByName`) has no start time or goroutine: `Frame(elapsed)`/
+`FrameSince(start)`, redrawn from the host's clock. All frames of a Spinner
+share one display width, or a narrower frame leaves the previous one's tail
+(`TestSpinnerFramesAreUniformWidth`). `go run ./examples/spindemo`
+shows them all.
+**Optional capability interfaces.** `layout.Panel` requires only `SetBounds`,
+`Draw`, `HandleKey`, `HandleMouse`, `Title`. `layout.Activatable`
+(`SetActive(bool)`) is called by `PanelManager` on every switch if
+implemented; `layout.Disposable` (`Close()`) is called by the host before
+`RemovePanel` for panels owning a read or connection. `layout.LayeredPanel`
+(`DrawContent`/`DrawOverlay`) lets frame composition finish before floating
+overlays; its ordinary `Draw` still renders both phases for standalone callers.
+**Row data behind an interface.** `controls.DataGrid` takes a `RowSource` (`Len()`, `Row(i)`); `SetData` wraps it with a `SliceRowSource`. Optional source interfaces mark group/marked rows, SQL NULL cells, display prefixes and host-side sorting; the grid never sorts or reads NULL from text. See `ARCHITECTURE.md` § DataGrid sources.
+
+`DataGrid.SetCellTooltips(true)` opts into hover previews for clipped data cells,
+limited to 400 characters and six wrapped lines. Hints draw through `DrawOverlay`
+without taking focus or input; full values remain available through Show Value.
+
+An optional `CellTooltipSource` supplies explanatory hints even when a value
+fits; an empty hint retains the clipped-text fallback. `DataGrid.ShowText`
+opens the same read-only, copyable viewer for host-supplied text without
+changing the selected cell or its data.
+`CanShowCellTooltip` can suppress hints for individual cells without disabling
+the grid's other hints.
+**Display width, not bytes or runes.** `core.DisplayWidth(s)` (via
+`clipperhouse/displaywidth`) is the one answer to "how many columns", handling
+wide CJK and grapheme clusters; `core.DrawText`, `DrawTextClipped`,
+`DrawTextRight`, `Truncate`, `TruncateLeft` (keeps the tail, for paths),
+`PadRight` build on it. Anything positioned after a label uses
+`core.DisplayWidth(label)`, never `len(label)`, or drawing and
+hit-testing desync. Rune-indexed text (`Editor`, `InputField` cursors,
+selections, wrap segments) converts via `core/runecol.go` only — `RunesWidth`,
+`ColumnOfRune`, `RuneIndexAtColumn`/`ClusterAtColumn`, and `GraphemeAt`,
+`NextGrapheme`, `PrevGrapheme` for drawing and cursor steps. They measure by
+grapheme cluster, as tcell does: summing rune widths made `❤️` one column, a
+flag four and a ZWJ family six, so the glyph overwrote the next cell. Draw a
+cluster in one `Put`, move the cursor over it whole, and never
+size text with `RuneWidth` alone — it is right only for a lone rune.
+**Async state as data, not goroutines — `propsheet.PropertySheet`.** A
+multi-page dialog (page list, a `Form` of `Row`s, OK/Cancel/Apply/Script
+Changes) whose pages load lazily. It never spawns a goroutine: it calls
+`OnLoadPage(page, seq)`; the host fetches and replies with
+`SetPageForm(page, seq, form)`/`SetPageError(page, seq, err)`. `seq` is
+sheet-wide, monotonic, never reset by `SetPages`; a stale `seq` is ignored
+(`SetPageForm` returns false). **Both must be called on the UI goroutine** —
+no locking. Rows share a small `Row` interface plus optional capabilities
+(`Editable`, `Copyable`, `KeyHandler`, … — `propsheet/common.go`), so a new
+row kind never touches `Form`. **A row that draws a control also implements
+`ReadOnlyDrawer`**: under `Form.SetReadOnly`, a row still drawing `[value]` or
+`[ ]` looks like a field refusing input. **A read-only form still lets its
+`Browsable` rows (grids) take focus and clicks** — they go browse-only
+(`DataGrid.SetBrowseOnly`: select, scroll, copy, never `OnActivateCell`), so
+detail rows that follow a selection stay readable; the form is never `Dirty()`.
+**Package-level settings belong to the UI goroutine.** None has a lock; set
+each before the first Draw (or, for a runtime change, between frames):
+
+- `theme.SetPalette` — the palette every `Style*` and `Active()` reads.
+- `editor.SetDefaultIndentWidth` — the width new Editors start with.
+- `propsheet.ApplyingSpinner` — the button-row busy indicator.
+- `controls.Strings`, `dialogs.Strings`, `propsheet.Strings` — the library's
+  own UI text (button labels, default dialog titles, FileDialog's labels and
+  columns, DataGrid's status and menu, ToolRow's "More", the sheet's hints,
+  page states and `Int` validator). Controls dispatch on IDs or positions, never on this text,
+  so a host may translate it. App-specific text is a field instead:
+  `layout.PanelManager.EmptyText`, `dialogs.ProgressDialog.CancellingText`
+  (seeded from `dialogs.Strings`), `PropertySheet.SetHints`.
+`TreeView.SetContentLeftPadding` opts into a fixed inner gap, independent of
+horizontal scrolling and branch style. The library default is zero.
+`SetRootContentLeftPadding` optionally overrides the gap for depth-zero rows.
