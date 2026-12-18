@@ -75,7 +75,7 @@ func withFooter(r TabGroupRects, height int) TabGroupRects {
 }
 
 // TabNavigation opts into keyboard policies. Paging accepts Ctrl+PgUp/PgDn;
-// Cycling wraps on plain Tab and Backtab without Ctrl. Arrows accepts
+// Cycling wraps on plain Tab and either reverse-Tab encoding (core.TabDirection). Arrows accepts
 // Left/Right/Home/End only while the group has focus. Paging clamps unless
 // WrapPaging is set; arrows clamp. ConsumeBoundary explicitly keeps navigation
 // with the group when an owned key cannot change the selection.
@@ -436,15 +436,8 @@ func (n TabNavigation) HandleKey(ev *tcell.EventKey, active, count int, focused 
 		}
 	}
 	if n.Cycling {
-		switch ev.Key() {
-		case tcell.KeyTab:
-			if ev.Modifiers() == 0 {
-				return step(1, true)
-			}
-		case tcell.KeyBacktab:
-			if ev.Modifiers()&tcell.ModCtrl == 0 {
-				return step(-1, true)
-			}
+		if dir := core.TabDirection(ev); dir != 0 {
+			return step(dir, true)
 		}
 	}
 	if n.Arrows && focused {

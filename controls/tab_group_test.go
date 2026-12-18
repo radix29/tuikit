@@ -217,6 +217,21 @@ func TestTabGroupNavigationPolicies(t *testing.T) {
 	}
 }
 
+// KeyTab+ModShift is how advanced key reporting sends Shift+Tab: cycling reverses
+// on it as on Backtab, once ignored it. Ctrl+Shift+Tab stays the host's.
+func TestTabGroupCyclingReversesOnShiftTab(t *testing.T) {
+	for _, tc := range []struct {
+		mod     tcell.ModMask
+		want    int
+		handled bool
+	}{{tcell.ModShift, 2, true}, {tcell.ModCtrl | tcell.ModShift, 0, false}} {
+		g := &TabGroup{TabBar: TabBar{Labels: []string{"A", "B", "C"}}, Navigation: TabNavigation{Cycling: true}}
+		if got := g.HandleKey(tcell.NewEventKeyEx(tcell.KeyTab, "", tc.mod, true, 0, 1)); got != tc.handled || g.Active != tc.want {
+			t.Errorf("mod %v: handled=%v active=%d, want %v, %d", tc.mod, got, g.Active, tc.handled, tc.want)
+		}
+	}
+}
+
 func TestTabGroupStandaloneAndIntegratedPressOwnership(t *testing.T) {
 	var selected []int
 	focused := 0

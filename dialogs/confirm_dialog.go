@@ -207,14 +207,18 @@ func (d *ConfirmDialog) HandleKey(ev *tcell.EventKey) bool {
 	if d.optFocused && d.option != nil && d.option.HandleKey(ev) {
 		return true
 	}
+	if dir := core.TabDirection(ev); dir != 0 {
+		d.focusNext(n, dir)
+		return true
+	}
 	switch ev.Key() {
 	case tcell.KeyEscape:
 		d.finish(d.escape)
 	case tcell.KeyEnter:
 		d.finish(d.answerAt(d.btnFocus))
-	case tcell.KeyTab, tcell.KeyRight:
+	case tcell.KeyRight:
 		d.focusNext(n, 1)
-	case tcell.KeyLeft, tcell.KeyBacktab:
+	case tcell.KeyLeft:
 		d.focusNext(n, -1)
 	}
 	return true
