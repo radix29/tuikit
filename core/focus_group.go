@@ -37,6 +37,11 @@ func (g *FocusGroup[T]) SetStops(stops ...FocusStop[T]) {
 	g.Sync()
 }
 
+// StopCount and Stop expose the registered stops in traversal order, available
+// or not, for a composition routing the mouse to the same children.
+func (g *FocusGroup[T]) StopCount() int          { return len(g.stops) }
+func (g *FocusGroup[T]) Stop(i int) FocusStop[T] { return g.stops[i] }
+
 func (g *FocusGroup[T]) Focused() bool { return g.focused }
 func (g *FocusGroup[T]) Selected() T   { return g.selected }
 

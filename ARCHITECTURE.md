@@ -19,6 +19,22 @@ after transition guarding, so a held wheel cannot scroll a newly opened popup.
 The clipboard target is the visible focused field
 or explicit nil, never an inferred grid policy.
 
+## Multi-child panel composition
+
+`containers.Panes[T]` routes input across a host's borrowed children (its
+embedded `FocusGroup` stops) and the splitters between them. A press claims
+the gesture for the splitter or child under it (the child takes focus), or for
+host chrome through `Claim`; held input returns to that owner until the
+physical release, which reaches every child and splitter. The held gesture is
+routed before overlay dispatch, after `DropWithHeld`, so a popup opened since
+the press gets neither its button nor its wheel. Blur, a `SetBounds` change and
+a keyboard splitter move retire the press without transferring it. Hosts with
+chrome call `Intercept`, their chrome, then `Dispatch`; the rest call
+`HandleMouse`. Geometry stays the host's (`OnLayout`); `WheelToOwner` and
+`WheelFocus` opt into the held/free wheel following the grid.
+`TestPanesRetireTheHeldGesture` and
+`TestPanesHeldWheelNeverReachesAPopupOpenedSinceThePress` pin the rules.
+
 InfoPane owns the LinePane viewport and text cache keyed by comparable record
 identity and width. Its pure line provider keeps domain formatting outside.
 Invalidate when a record changes in place; styles resolve on every Draw. Empty
@@ -1060,7 +1076,9 @@ tuikit/
 │               report_regions.go/report_layout.go (ReportRegions: actual borrowed
 │               report children, recursive sections, focus, overlays and capture),
 │               choice_selector.go (controlled typed inline/popup binding),
-│               choice_picker.go (persistent ToolRow picker and value clipping)
+│               choice_picker.go (persistent ToolRow picker and value clipping),
+│               panes.go (Panes: multi-child/splitter gesture, overlay, focus
+│               and retirement routing over a FocusGroup)
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
 │             (styled lines over the host's own buttons)/Confirm/TypedConfirm
 │             (retype-to-confirm)/Prompt (one-line input)/Progress (Run: a

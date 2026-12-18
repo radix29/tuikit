@@ -25,7 +25,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers |
 | `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`/`ButtonGroup`, `RadioBox`, `Spinner`, passive `StateRegion`, `PassiveTable`/`FactList` [readouts](ARCHITECTURE.md#widgets-and-grids), progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar, `TitleFrame` (optional title row or host header + clipped body) |
-| `containers` | [ReportRegions](ARCHITECTURE.md#borrowed-report-regions): borrowed sectional reports; `GridDetailView`: real toolbar/grid/readout/splitter children; cached passive `InfoPane`; controlled `ChoiceSelector`/`ChoicePicker`, live/staged `ChecklistSelector`; measured `ChartSections` |
+| `containers` | [ReportRegions](ARCHITECTURE.md#borrowed-report-regions): borrowed sectional reports; `GridDetailView`: real toolbar/grid/readout/splitter children; `Panes`: multi-child/splitter input composition; cached passive `InfoPane`; controlled `ChoiceSelector`/`ChoicePicker`, live/staged `ChecklistSelector`; measured `ChartSections` |
 | `dialogs` | `ModalDialog`, `Stack`, Alert/Confirm/Prompt/Progress/List/Log/Text/FindReplace, `FileDialog` |
 | `controls` | `MenuBar`, `ContextMenu`, `Toolbar`, `ToolRow`, `TabBar`, `TabGroup`, `GridTabs`, `HeaderBar`, `TreeView`/`TreeModel`, `HierarchyProjection`, `GridGroupBinding`, `DataGrid`, `ListBox` |
 | `controls/editor` | Text editor: search, undo, block selection, completion, XML/JSON highlighters |
