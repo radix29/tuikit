@@ -296,6 +296,14 @@ func (g *DataGrid) HandleMouse(ev *tcell.EventMouse) bool {
 	if !g.rect.Contains(mx, my) {
 		return false
 	}
+	// Nothing drawn, nothing to hit (drawn); the blank rect is still the grid's,
+	// so a press is claimed and held inertly, as on any blank cell. The wheel
+	// still scrolls, bounded to a row (TestScrollOnAGridWithNoVisibleRowsStaysOnARow).
+	const wheels = tcell.WheelUp | tcell.WheelDown | tcell.WheelLeft | tcell.WheelRight
+	if !g.drawn() && ev.Buttons()&wheels == 0 {
+		g.gesture.ArmButton(ev, gridInert, ev.Buttons())
+		return true
+	}
 	if ev.Buttons() == tcell.Button1 {
 		if g.onParentCell(mx, my) {
 			g.gesture.Arm(ev, gridInert)

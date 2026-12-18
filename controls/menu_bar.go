@@ -310,6 +310,12 @@ func (mb *MenuBar) handleMouse(ev *tcell.EventMouse, fresh, held bool) bool {
 			mb.toolbar.HandleMouseWithFresh(childEv, false)
 		}
 	} else if mb.gesture.Cancelled() {
+		// The retired press still moves the hosted toolbar's hover once the
+		// keyboard-opened menu that retired it has closed, as its own held
+		// gesture does; never fresh, so nothing fires. An open menu covers it.
+		if !wasOpen && mb.toolbar != nil && ev.Buttons() == tcell.Button1 {
+			mb.toolbar.HandleMouseWithFresh(ev, false)
+		}
 		return true
 	} else if owner, captured := mb.gesture.Owner(); captured && owner != nil {
 		return mb.gesture.Route(ev, func(ev *tcell.EventMouse, toolbar *Toolbar) {
