@@ -505,6 +505,9 @@ With `Buttons == nil`, SetButtonGroup supplies actual stable-ID actions and
 their default, cancel and leave policies. The legacy label/index API remains.
 FooterRows reserves caller-owned status content. DrawContent and DrawOverlay
 keep that content below open popups without moving application status policy.
+`DefaultButton` picks the legacy default: what Enter on a field presses and
+where the footer starts. `FocusRow`, like `FocusField`, takes focus back from
+the footer for a validation failure.
 Form.CancelMouseDrag also serves non-modal hosts without resetting focus or
 scroll. It drops capture for reuse when the old release cannot arrive; the
 outer host rejects continued held input. Inside a row callback the current
@@ -1546,6 +1549,15 @@ Below that physical minimum, the selected stacked column receives the viewport.
 Keep borrowed FieldRows across conditional declarations to retain requested widths.
 FocusField and FocusedField address the actual widget through nested columns.
 A fresh left press establishes child focus before dispatch.
+`FieldsRow` borrows several such fields on one line after a label column (a
+criterion's operator DropDown and value InputField). It is one Form stop with
+its own field index: keys a field declines walk the row's enabled fields, then
+fall to the Form, which enters a `core.FocusEntrant` row at its first field
+going forward and its last going back, so the stops read as one flat ring. A
+press focuses the field under it before forwarding (focusing after would blur
+the DropDown it opened) and stays with that field until release; a
+right-click's clipboard focus (`core.ClipboardFocuser`, which Form.FocusCopyableAt
+defers to) picks the text field under it.
 **Package-level settings belong to the UI goroutine.** None has a lock; set
 each before the first Draw (or, for a runtime change, between frames):
 

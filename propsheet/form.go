@@ -311,10 +311,7 @@ func (f *Form) FocusEntry(reverse bool) {
 func (f *Form) FocusNext() bool {
 	for i := f.focus + 1; i < len(f.rows); i++ {
 		if f.focusableAt(i) {
-			f.setFocus(i)
-			if row, ok := f.rows[i].(interface{ FocusEntry(bool) }); ok {
-				row.FocusEntry(false)
-			}
+			f.enter(i, false)
 			return true
 		}
 	}
@@ -326,15 +323,21 @@ func (f *Form) FocusNext() bool {
 func (f *Form) FocusPrev() bool {
 	for i := f.focus - 1; i >= 0; i-- {
 		if f.focusableAt(i) {
-			f.setFocus(i)
-			if row, ok := f.rows[i].(interface{ FocusEntry(bool) }); ok {
-				row.FocusEntry(true)
-			}
+			f.enter(i, true)
 			return true
 		}
 	}
 	f.focusFields()
 	return false
+}
+
+// enter focuses row i reached by stepping, telling a core.FocusEntrant row
+// (FieldsRow) which end it was entered from.
+func (f *Form) enter(i int, reverse bool) {
+	f.setFocus(i)
+	if e, ok := f.rows[i].(core.FocusEntrant); ok {
+		e.FocusEntry(reverse)
+	}
 }
 
 func (f *Form) setFocus(i int) {
@@ -386,6 +389,14 @@ func (f *Form) FocusCopyableAt(x, y int) bool {
 		}
 		if _, grid := row.(*GridRow); grid {
 			return false
+		}
+		if cf, ok := row.(core.ClipboardFocuser); ok {
+			// A row of several fields picks the one under (x, y) itself.
+			if !f.focusableAt(b.row) || !cf.FocusClipboardTargetAt(x, y) {
+				return false
+			}
+			f.setFocus(b.row)
+			return true
 		}
 		_, copyable := row.(Copyable)
 		if (!copyable && rowClipboardTarget(row) == nil) || !f.focusableAt(b.row) {

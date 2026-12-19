@@ -23,7 +23,11 @@ type FormDialog struct {
 
 	// InitialButton is -1 for the first field, otherwise a legacy button index
 	// or the borrowed group's default action.
-	InitialButton        int
+	InitialButton int
+	// DefaultButton is the legacy Buttons index Enter on a field presses and
+	// the button row starts on when entered; 0 unless set. A borrowed group
+	// (SetButtonGroup) keeps its own default.
+	DefaultButton        int
 	PaddingX, PaddingTop int
 	// FooterRows reserves caller-owned content above the separator.
 	FooterRows     int
@@ -33,6 +37,7 @@ type FormDialog struct {
 	OnButton       func(int)
 	OnCancel       func()
 	buttonsFocused bool
+	optionsDefault widgets.ButtonID // DefaultButton's ID as last given the legacy group
 	gesture        core.Gesture[core.Focusable]
 	mouseDepth     int
 }
@@ -51,6 +56,10 @@ func NewFormDialog(title string, w, h int, form *Form, buttons []string) *FormDi
 
 func (d *FormDialog) syncButtons() {
 	group := d.ButtonGroup()
+	if group != nil && d.Buttons != nil && d.optionsDefault != d.defaultID() {
+		d.optionsDefault = d.defaultID()
+		group.SetOptions(dialogs.ModalButtonOptions(d.optionsDefault, d.cancel, d.FocusForm))
+	}
 	if group != nil && (d.Buttons == nil || slices.Equal(group.Labels(), d.Buttons)) {
 		return
 	}
@@ -63,7 +72,8 @@ func (d *FormDialog) syncButtons() {
 	}
 	if group == nil {
 		group = widgets.NewButtonGroup(actions)
-		group.SetOptions(dialogs.ModalButtonOptions("0", d.cancel, d.FocusForm))
+		d.optionsDefault = d.defaultID()
+		group.SetOptions(dialogs.ModalButtonOptions(d.optionsDefault, d.cancel, d.FocusForm))
 		d.SetButtonGroup(group)
 	} else {
 		group.SetActions(actions)
@@ -130,6 +140,20 @@ func (d *FormDialog) layout() {
 		d.CancelMouseDrag()
 		d.Form.SetBounds(r.X, r.Y, r.W, r.H)
 	}
+}
+
+// FocusRow moves focus to form row i, off the button row if it held it: a
+// validation failure taking the user to the field at fault. It reports false
+// for a row that cannot take focus.
+func (d *FormDialog) FocusRow(i int) bool {
+	if !d.Form.FocusRow(i) {
+		return false
+	}
+	d.buttonsFocused = false
+	d.ButtonGroup().SetFocusedID(d.ButtonGroup().DefaultID())
+	d.ButtonGroup().Focus(false)
+	d.Form.Focus(true)
+	return true
 }
 
 // FocusedButton returns the legacy Buttons index, or -1. For a borrowed action
@@ -209,6 +233,11 @@ func (d *FormDialog) FocusField(field Field) bool {
 	d.ButtonGroup().Focus(false)
 	d.Form.Focus(true)
 	return true
+}
+
+// defaultID is the legacy group's default action: DefaultButton, clamped.
+func (d *FormDialog) defaultID() widgets.ButtonID {
+	return widgets.ButtonID(strconv.Itoa(core.Clamp(d.DefaultButton, 0, max(0, len(d.Buttons)-1))))
 }
 
 func (d *FormDialog) fireButton(i int) {
