@@ -571,7 +571,12 @@ clipping, the toolbar's remaining width, dropdowns and passive hints.
 `DrawOverlay` draws the hint only while the menu is closed.
 
 `HandleKey` opens the bar on F10 and leaves Shift+F10 to the focused control
-when closed. Integrated mouse routers use `HandleMouseWithFresh` with their
+when closed. `DispatchShortcut`, called next (before the focused control),
+runs a `Global` item whose `Shortcut` the key matches (`core.Chord`), so the
+menu row is the binding and its gate: a disabled item's key is consumed
+without running and reported through `OnShortcutDisabled`. It runs
+`OnBeforeOpen` on a match, so an item built from moving state is fresh.
+Leave `Global` off where the focused control owns the key (Copy, Undo). Integrated mouse routers use `HandleMouseWithFresh` with their
 existing fresh-press verdict. Continue routing the row's held input and outside
 releases: the native owner clears hover and prevents repeated or transferred
 actions. Replacement and resize retire captured input until physical release.
@@ -696,7 +701,9 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   matches Ctrl+letter keys itself calls it once on each key before
   dispatching. It is idempotent, so both calling it costs nothing.
   Ctrl+Enter is matched with `core.IsCtrlEnter`, never `KeyEnter`+`ModCtrl`
-  alone: a legacy terminal sends it as a bare LF (`KeyCtrlJ`).
+  alone: a legacy terminal sends it as a bare LF (`KeyCtrlJ`). A binding
+  written as text ("Ctrl+Shift+Right") is `core.ParseChord` plus
+  `Chord.Matches`, which folds all of these and both reverse-Tab encodings.
 - **Mouse return values follow one rule** (`core.MouseHandler`'s doc):
   plain motion is never claimed (hover may be tracked, but `true` only for a
   release ending the control's own gesture, or with an overlay open); a wheel
@@ -1038,7 +1045,8 @@ tuikit/
 │               tabstrip.go (TabStripSegments/TabLabelWidth: the one tab-bar
 │               column layout, shared by draw and hit-test code),
 │               keys.go (NormalizeKey: the Ctrl+letter fold;
-│               IsCtrlEnter: both Ctrl+Enter encodings), mouse.go
+│               IsCtrlEnter: both Ctrl+Enter encodings), chord.go
+│               (ParseChord/Chord.Matches: "Ctrl+S" as a binding), mouse.go
 │               (MouseEventName: "Shift+Button1", tcell's missing
 │               EventMouse.Name; ReleaseNowhere: a release that resets
 │               latches without lighting hover)
@@ -1120,7 +1128,8 @@ tuikit/
 │               every row left; TaskMessage, its default wording)
 ├── controls/   MenuBar+ContextMenu, Toolbar, ToolRow, TabBar, TabGroup, HeaderBar, TreeView, DataGrid, ListBox
 │             — menu_bar.go, context_menu.go, menu_item.go (shared types;
-│               MenuItem.Checked: a toggle drawn with MenuTick at draw time),
+│               MenuItem.Checked: a toggle drawn with MenuTick at draw time;
+│               MenuItem.Global + MenuBar.DispatchShortcut: app-wide keys),
 │               clipboard_menu.go (ClipboardMenuItems: the standard
 │               Cut/Copy/Paste/Select All right-click menu),
 │               choice_items.go (ChoiceItems: a pick-one selector's menu,

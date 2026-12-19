@@ -42,6 +42,18 @@ type MenuBar struct {
 	// SetMenus afresh when an item's list (not just its enabled state, which
 	// Enabled already answers live) depends on state that has moved since.
 	OnBeforeOpen func()
+
+	// OnShortcutDisabled, when set, is told when DispatchShortcut swallows a
+	// Global item's key because the item (or a cascade above it) is disabled:
+	// path is the labels from the menu header down to the item, note the
+	// disabled note of the first disabled one on that path (MenuItem.Note),
+	// possibly empty. It is the host's chance to say why nothing happened, as
+	// the greyed row says in the open menu.
+	OnShortcutDisabled func(path []string, note string)
+
+	// shortcuts indexes the Global items' parsed Shortcuts (SetMenus), so a
+	// key that is none of them costs a scan, not a parse or an Enabled call.
+	shortcuts []menuShortcut
 }
 
 // dropdownMinW is a dropdown's narrowest box.
@@ -104,6 +116,7 @@ func (mb *MenuBar) LabelsEnd() int { return mb.menuHeaderOffset(len(mb.menus)) }
 func (mb *MenuBar) SetMenus(menus []Menu) {
 	mb.cancelMouse()
 	mb.menus = menus
+	mb.indexShortcuts()
 	mb.layoutToolbar()
 	if mb.hoverMenu >= len(menus) {
 		mb.hoverMenu = -1
@@ -266,6 +279,92 @@ func (mb *MenuBar) HandleKey(ev *tcell.EventKey) bool {
 		}
 	}
 	return true
+}
+
+// DispatchShortcut runs the Global item (MenuItem.Global) whose Shortcut ev
+// matches (core.Chord.Matches), as a click on it would, and reports whether
+// one did. Call it after HandleKey, once no dialog or overlay has taken the
+// key, and before routing the key to the focused control. It does nothing
+// while a dropdown is open: HandleKey owns the keyboard then.
+//
+// On a match OnBeforeOpen runs and the item is looked up again, so an item
+// whose list depends on state that has moved since the last SetMenus (a
+// cascade of the active document's styles) runs as freshly built. The key
+// belongs to the item even while it, or a cascade above it, is disabled: it
+// is consumed without running (OnShortcutDisabled is told), so it never
+// reaches the focused control as something else depending on state. A Global
+// item whose Shortcut does not parse never matches.
+func (mb *MenuBar) DispatchShortcut(ev *tcell.EventKey) bool {
+	if mb.openMenu >= 0 || mb.matchShortcut(ev) == nil {
+		return false
+	}
+	if mb.OnBeforeOpen != nil {
+		mb.OnBeforeOpen()
+	}
+	at := mb.matchShortcut(ev)
+	if at == nil {
+		return true // the rebuild dropped the item: still its key
+	}
+	m := mb.menus[at[0]]
+	path, items, note := []string{m.Label}, m.Items, ""
+	enabled := true
+	var it MenuItem
+	for _, i := range at[1:] {
+		it, items = items[i], items[i].Sub
+		path = append(path, it.Label)
+		if enabled && !it.enabled() {
+			enabled, note = false, it.disabledNote()
+		}
+	}
+	switch {
+	case enabled:
+		if it.Action != nil {
+			it.Action()
+		}
+	case mb.OnShortcutDisabled != nil:
+		mb.OnShortcutDisabled(path, note)
+	}
+	return true
+}
+
+// menuShortcut is one Global item's parsed Shortcut and where it sits: the
+// menu index, then the item index at each cascade level.
+type menuShortcut struct {
+	chord core.Chord
+	at    []int
+}
+
+// matchShortcut returns where the first Global item ev matches sits, or nil.
+func (mb *MenuBar) matchShortcut(ev *tcell.EventKey) []int {
+	for _, sc := range mb.shortcuts {
+		if sc.chord.Matches(ev) {
+			return sc.at
+		}
+	}
+	return nil
+}
+
+// indexShortcuts rebuilds mb.shortcuts from mb.menus, depth first.
+func (mb *MenuBar) indexShortcuts() {
+	mb.shortcuts = mb.shortcuts[:0]
+	var walk func(items []MenuItem, at []int)
+	walk = func(items []MenuItem, at []int) {
+		for i, it := range items {
+			here := append(at[:len(at):len(at)], i)
+			switch {
+			case it.Divider:
+			case len(it.Sub) > 0:
+				walk(it.Sub, here)
+			case it.Global && it.Shortcut != "":
+				if c, err := core.ParseChord(it.Shortcut); err == nil {
+					mb.shortcuts = append(mb.shortcuts, menuShortcut{c, here})
+				}
+			}
+		}
+	}
+	for i, m := range mb.menus {
+		walk(m.Items, []int{i})
+	}
 }
 
 // HandleMouse processes mouse events for the bar and any open dropdown. While a

@@ -22,7 +22,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | Package | Purpose |
 |---|---|
 | `theme` | Colour palette (Default, Light, MC, MCRetro) and `tcell.Style` helpers |
-| `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers |
+| `core` | `Rect`, drawing primitives, display-width helpers, viewport/scroll, control interfaces, `FocusGroup`, `Buffer`, gesture/drag/click helpers, key `Chord`s |
 | `widgets` | `InputField`, `DropDown`, `CheckBox`, `Button`/`ButtonGroup`, `RadioBox`, `Spinner`, passive `StateRegion`, `PassiveTable`/`FactList` [readouts](ARCHITECTURE.md#widgets-and-grids), progress bar |
 | `layout` | `Panel`, `PanelManager` (tabs), `Splitter`, title bar, `TitleFrame` (optional title row or host header + clipped body) |
 | `containers` | [ReportRegions](ARCHITECTURE.md#borrowed-report-regions): borrowed sectional reports; `GridDetailView`: real toolbar/grid/readout/splitter children; `Panes`: multi-child/splitter input composition; cached passive `InfoPane`; controlled `ChoiceSelector`/`ChoicePicker`, live/staged `ChecklistSelector`; measured `ChartSections` |
