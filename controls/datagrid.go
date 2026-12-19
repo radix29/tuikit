@@ -408,6 +408,12 @@ func (g *DataGrid) Bounds() core.Rect { return g.rect }
 // reached rows.Row(-1). Callers still treat 0 as "no rows visible".
 func (g *DataGrid) dataRows() int { return max(0, g.rect.H-3) }
 
+// drawn reports whether Draw paints the grid at all: under three rows (header,
+// separator, status) it leaves blank panel, and HandleMouse must then find no
+// header, gutter or row to act on — a height-2 grid once sorted on a click on
+// the header it had not drawn.
+func (g *DataGrid) drawn() bool { return g.rect.W > 0 && g.rect.H >= 3 }
+
 // showsVScrollbar reports whether Draw paints the vertical scrollbar, which
 // overdraws the rightmost column: hScrollbar must agree, or a scroll that fits
 // the last column into the full width still hides its right edge.

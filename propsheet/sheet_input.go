@@ -78,52 +78,45 @@ func (p *PropertySheet) HandleKey(ev *tcell.EventKey) bool {
 		if p.pageList.HandleKey(ev) {
 			return true
 		}
-		switch ev.Key() {
-		case tcell.KeyTab, tcell.KeyRight, tcell.KeyEnter:
-			p.setZone(zoneForm)
-		case tcell.KeyBacktab:
+		dir := core.TabDirection(ev)
+		switch {
+		case dir < 0:
 			p.setZone(zoneButtons)
+		case dir > 0, ev.Key() == tcell.KeyRight, ev.Key() == tcell.KeyEnter:
+			p.setZone(zoneForm)
 		}
 	case zoneForm:
-		if p.formLocked() {
-			switch ev.Key() {
-			case tcell.KeyEscape:
-				p.cancel()
-			case tcell.KeyTab:
-				p.setZone(zoneButtons)
-			case tcell.KeyBacktab, tcell.KeyLeft:
-				p.setZone(zonePages)
+		if !p.formLocked() {
+			if f := p.PageForm(p.current); f != nil && f.HandleKey(ev) {
+				return true
 			}
-			return true
 		}
-		if f := p.PageForm(p.current); f != nil && f.HandleKey(ev) {
-			return true
-		}
-		switch ev.Key() {
-		case tcell.KeyEscape:
+		dir := core.TabDirection(ev)
+		switch {
+		case ev.Key() == tcell.KeyEscape:
 			p.cancel()
-			return true
-		case tcell.KeyTab:
+		case dir > 0:
 			p.setZone(zoneButtons)
-		case tcell.KeyBacktab, tcell.KeyLeft:
+		case dir < 0, ev.Key() == tcell.KeyLeft:
 			p.setZone(zonePages)
 		}
 	case zoneButtons:
-		switch ev.Key() {
-		case tcell.KeyLeft:
+		dir := core.TabDirection(ev)
+		switch {
+		case dir > 0:
+			p.setZone(zonePages)
+		case dir < 0:
+			p.setZone(zoneForm)
+		case ev.Key() == tcell.KeyLeft:
 			if p.btnFocus > 0 {
 				p.btnFocus--
 			}
-		case tcell.KeyRight:
+		case ev.Key() == tcell.KeyRight:
 			if p.btnFocus < len(p.buttonLabels())-1 {
 				p.btnFocus++
 			}
-		case tcell.KeyEnter:
+		case ev.Key() == tcell.KeyEnter:
 			p.activateButton(p.btnFocus)
-		case tcell.KeyTab:
-			p.setZone(zonePages)
-		case tcell.KeyBacktab:
-			p.setZone(zoneForm)
 		}
 	}
 	return true

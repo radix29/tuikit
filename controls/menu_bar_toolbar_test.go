@@ -384,3 +384,64 @@ func TestMenuBarHeaderKeyRetiresHeldDropdownInput(t *testing.T) {
 		})
 	}
 }
+
+// A held toolbar press that a keyboard-opened menu retired still lights the
+// toolbar's hover as the pointer moves once the menu is closed again; it fires
+// nothing, and while the menu is open the covered toolbar stays dark.
+func TestMenuBarRetiredToolbarPressStillHovers(t *testing.T) {
+	for _, integrated := range []bool{false, true} {
+		t.Run(map[bool]string{false: "standalone", true: "integrated"}[integrated], func(t *testing.T) {
+			bar := NewMenuBar()
+			bar.SetMenus([]Menu{{Label: "File", Items: []MenuItem{{Label: "Action"}}}})
+			calls := 0
+			toolbar := NewToolbar()
+			toolbar.SetButtons([]ToolbarButton{
+				{Icon: "A", Action: func() { calls++ }},
+				{Icon: "B", Action: func() { calls++ }},
+			})
+			bar.SetToolbar(toolbar)
+			bar.SetBounds(0, 0, 60)
+			var router core.PressLatch
+			mouse := func(x, y int, button tcell.ButtonMask) bool {
+				ev := tcell.NewEventMouse(x, y, button, tcell.ModNone)
+				if integrated {
+					router.Release(ev)
+					return bar.HandleMouseWithFresh(ev, router.Fresh(ev))
+				}
+				return bar.HandleMouse(ev)
+			}
+			a := toolbar.Bounds().X
+			b := a
+			for toolbar.buttonAt(b) != 1 {
+				b++
+			}
+			mouse(a, 0, tcell.Button1)
+			if calls != 1 {
+				t.Fatal("setup: the toolbar press did not act")
+			}
+			bar.HandleKey(tcell.NewEventKey(tcell.KeyF10, "", 0))
+			if !mouse(b, 0, tcell.Button1) || toolbar.hover != -1 {
+				t.Fatal("the toolbar hovered under the keyboard-opened menu")
+			}
+			bar.HandleKey(tcell.NewEventKey(tcell.KeyEscape, "", 0))
+			if bar.OverlayActive() {
+				t.Fatal("setup: Escape did not close the menu")
+			}
+			if !mouse(b, 0, tcell.Button1) || toolbar.hover != 1 {
+				t.Fatalf("held motion after the menu closed left toolbar hover at %d", toolbar.hover)
+			}
+			if !mouse(2, 0, tcell.Button1) || toolbar.hover != -1 || bar.hoverMenu != -1 {
+				t.Fatal("the retired press lit a menu label or kept toolbar hover off the toolbar")
+			}
+			mouse(b, 0, tcell.WheelDown)
+			if calls != 1 || bar.OverlayActive() {
+				t.Fatal("the retired press fired a button or opened a menu")
+			}
+			mouse(b, 0, tcell.ButtonNone)
+			mouse(b, 0, tcell.Button1)
+			if calls != 2 {
+				t.Fatal("first fresh toolbar press after release was lost")
+			}
+		})
+	}
+}

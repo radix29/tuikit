@@ -19,6 +19,22 @@ after transition guarding, so a held wheel cannot scroll a newly opened popup.
 The clipboard target is the visible focused field
 or explicit nil, never an inferred grid policy.
 
+## Multi-child panel composition
+
+`containers.Panes[T]` routes input across a host's borrowed children (its
+embedded `FocusGroup` stops) and the splitters between them. A press claims
+the gesture for the splitter or child under it (the child takes focus), or for
+host chrome through `Claim`; held input returns to that owner until the
+physical release, which reaches every child and splitter. The held gesture is
+routed before overlay dispatch, after `DropWithHeld`, so a popup opened since
+the press gets neither its button nor its wheel. Blur, a `SetBounds` change and
+a keyboard splitter move retire the press without transferring it. Hosts with
+chrome call `Intercept`, their chrome, then `Dispatch`; the rest call
+`HandleMouse`. Geometry stays the host's (`OnLayout`); `WheelToOwner` and
+`WheelFocus` opt into the held/free wheel following the grid.
+`TestPanesRetireTheHeldGesture` and
+`TestPanesHeldWheelNeverReachesAPopupOpenedSinceThePress` pin the rules.
+
 InfoPane owns the LinePane viewport and text cache keyed by comparable record
 identity and width. Its pure line provider keeps domain formatting outside.
 Invalidate when a record changes in place; styles resolve on every Draw. Empty
@@ -133,6 +149,11 @@ its own and fills its queue before any worker starts, so a dead worker cannot
 block the producer; `Tick` is the redraw clock a spinner drawn from elapsed
 time needs, stopped when the caller closes `done` (`loop/runner_test.go`). Like `Poster`, it is plumbing the
 host calls, not a control: the rule below still holds.
+`loop.EventLoop` is the loop around them: each `Dispatch` drains the
+`Poster` first, gives the host's `Filter` (a bracketed paste) first refusal,
+then routes the event to the host's handlers; `Run` draws after each event
+except a pointer motion with more already queued, so an all-motion drag costs
+one frame per burst rather than one per cell (`loop/eventloop_test.go`).
 
 `loop.RunLatest` composes Latest and Runner for one result, including errors.
 Call it on the UI goroutine with a request snapshot. Work runs in the
@@ -484,6 +505,9 @@ With `Buttons == nil`, SetButtonGroup supplies actual stable-ID actions and
 their default, cancel and leave policies. The legacy label/index API remains.
 FooterRows reserves caller-owned status content. DrawContent and DrawOverlay
 keep that content below open popups without moving application status policy.
+`DefaultButton` picks the legacy default: what Enter on a field presses and
+where the footer starts. `FocusRow`, like `FocusField`, takes focus back from
+the footer for a validation failure.
 Form.CancelMouseDrag also serves non-modal hosts without resetting focus or
 scroll. It drops capture for reuse when the old release cannot arrive; the
 outer host rejects continued held input. Inside a row callback the current
@@ -550,7 +574,12 @@ clipping, the toolbar's remaining width, dropdowns and passive hints.
 `DrawOverlay` draws the hint only while the menu is closed.
 
 `HandleKey` opens the bar on F10 and leaves Shift+F10 to the focused control
-when closed. Integrated mouse routers use `HandleMouseWithFresh` with their
+when closed. `DispatchShortcut`, called next (before the focused control),
+runs a `Global` item whose `Shortcut` the key matches (`core.Chord`), so the
+menu row is the binding and its gate: a disabled item's key is consumed
+without running and reported through `OnShortcutDisabled`. It runs
+`OnBeforeOpen` on a match, so an item built from moving state is fresh.
+Leave `Global` off where the focused control owns the key (Copy, Undo). Integrated mouse routers use `HandleMouseWithFresh` with their
 existing fresh-press verdict. Continue routing the row's held input and outside
 releases: the native owner clears hover and prevents repeated or transferred
 actions. Replacement and resize retire captured input until physical release.
@@ -675,7 +704,9 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   matches Ctrl+letter keys itself calls it once on each key before
   dispatching. It is idempotent, so both calling it costs nothing.
   Ctrl+Enter is matched with `core.IsCtrlEnter`, never `KeyEnter`+`ModCtrl`
-  alone: a legacy terminal sends it as a bare LF (`KeyCtrlJ`).
+  alone: a legacy terminal sends it as a bare LF (`KeyCtrlJ`). A binding
+  written as text ("Ctrl+Shift+Right") is `core.ParseChord` plus
+  `Chord.Matches`, which folds all of these and both reverse-Tab encodings.
 - **Mouse return values follow one rule** (`core.MouseHandler`'s doc):
   plain motion is never claimed (hover may be tracked, but `true` only for a
   release ending the control's own gesture, or with an overlay open); a wheel
@@ -742,7 +773,8 @@ Hosts retain their gesture owner and wheel policy.
 HandleKey offers an open popup first, then the actual child. HandleNavigation only traverses plain
 Tab/Backtab, so a host can let Form traverse rows but reserve Tab to leave an
 editor. Both use `core.TabDirection`, including advanced Tab+Shift reporting,
-without taking Ctrl/Alt chords. FocusEntry enters the first/last eligible stop
+without taking Ctrl/Alt chords. FocusEntry (`core.FocusEntrant`, which hosts
+assert on for Tab arriving from outside) enters the first/last eligible stop
 and forwards the direction to a child supporting FocusEntry; Form uses its
 first/last enabled row. Boundaries prepare the opposite entry and return false
 unless Wrap is set. Modal FieldRing keeps its button-row and consumption policy.
@@ -1016,7 +1048,8 @@ tuikit/
 │               tabstrip.go (TabStripSegments/TabLabelWidth: the one tab-bar
 │               column layout, shared by draw and hit-test code),
 │               keys.go (NormalizeKey: the Ctrl+letter fold;
-│               IsCtrlEnter: both Ctrl+Enter encodings), mouse.go
+│               IsCtrlEnter: both Ctrl+Enter encodings), chord.go
+│               (ParseChord/Chord.Matches: "Ctrl+S" as a binding), mouse.go
 │               (MouseEventName: "Shift+Button1", tcell's missing
 │               EventMouse.Name; ReleaseNowhere: a release that resets
 │               latches without lighting hover)
@@ -1060,7 +1093,9 @@ tuikit/
 │               report_regions.go/report_layout.go (ReportRegions: actual borrowed
 │               report children, recursive sections, focus, overlays and capture),
 │               choice_selector.go (controlled typed inline/popup binding),
-│               choice_picker.go (persistent ToolRow picker and value clipping)
+│               choice_picker.go (persistent ToolRow picker and value clipping),
+│               panes.go (Panes: multi-child/splitter gesture, overlay, focus
+│               and retirement routing over a FocusGroup)
 ├── dialogs/    ModalDialog (focus trap), Stack (the open dialogs, z-ordered), Properties/Alert/Message
 │             (styled lines over the host's own buttons)/Confirm/TypedConfirm
 │             (retype-to-confirm)/Prompt (one-line input)/Progress (Run: a
@@ -1096,7 +1131,8 @@ tuikit/
 │               every row left; TaskMessage, its default wording)
 ├── controls/   MenuBar+ContextMenu, Toolbar, ToolRow, TabBar, TabGroup, HeaderBar, TreeView, DataGrid, ListBox
 │             — menu_bar.go, context_menu.go, menu_item.go (shared types;
-│               MenuItem.Checked: a toggle drawn with MenuTick at draw time),
+│               MenuItem.Checked: a toggle drawn with MenuTick at draw time;
+│               MenuItem.Global + MenuBar.DispatchShortcut: app-wide keys),
 │               clipboard_menu.go (ClipboardMenuItems: the standard
 │               Cut/Copy/Paste/Select All right-click menu),
 │               choice_items.go (ChoiceItems: a pick-one selector's menu,
@@ -1206,7 +1242,9 @@ tuikit/
 │               a task and its context, Progress/Done post from the worker,
 │               Finish settles it with the cancelled-vs-failed rule
 │               ProgressDialog.Run also keeps; ErrTaskPanicked; Keep caps
-│               the history, never evicting a running task).
+│               the history, never evicting a running task),
+│               eventloop.go (EventLoop: drain, filter, dispatch, draw;
+│               queued pointer motion skips its frame).
 │               ARCHITECTURE.md § Threading
 ├── tuikittest/ Test kit, imported by _test files only — screen.go (Screen: a
 │               core.Buffer with Find/RowOf/Snapshot/SetSize),
@@ -1511,6 +1549,15 @@ Below that physical minimum, the selected stacked column receives the viewport.
 Keep borrowed FieldRows across conditional declarations to retain requested widths.
 FocusField and FocusedField address the actual widget through nested columns.
 A fresh left press establishes child focus before dispatch.
+`FieldsRow` borrows several such fields on one line after a label column (a
+criterion's operator DropDown and value InputField). It is one Form stop with
+its own field index: keys a field declines walk the row's enabled fields, then
+fall to the Form, which enters a `core.FocusEntrant` row at its first field
+going forward and its last going back, so the stops read as one flat ring. A
+press focuses the field under it before forwarding (focusing after would blur
+the DropDown it opened) and stays with that field until release; a
+right-click's clipboard focus (`core.ClipboardFocuser`, which Form.FocusCopyableAt
+defers to) picks the text field under it.
 **Package-level settings belong to the UI goroutine.** None has a lock; set
 each before the first Draw (or, for a runtime change, between frames):
 

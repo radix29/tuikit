@@ -19,8 +19,15 @@ type MenuItem struct {
 	Enabled  func() bool // nil means always enabled
 
 	// AltKey binds Alt plus this rune while the item's menu box is open.
-	// Zero leaves it unbound; Shortcut remains display-only.
+	// Zero leaves it unbound.
 	AltKey rune
+
+	// Global binds Shortcut (core.ParseChord) app-wide through
+	// MenuBar.DispatchShortcut, gated by Enabled, so the label, the key and
+	// its gate are one definition. Leave it off where the focused control owns
+	// the key (Copy, Undo, an editor's Ctrl+D): Shortcut is then display-only.
+	// A ContextMenu never dispatches shortcuts.
+	Global bool
 
 	// Sub, when non-empty, makes this item a cascade: it opens a submenu
 	// instead of firing Action, and draws a ▸ marker where a shortcut would
@@ -176,12 +183,8 @@ func rowSuffix(it MenuItem, enabled bool) string {
 	// The note outranks the ▸: a disabled cascade cannot be opened, so its
 	// marker points at a submenu the user will never see and the note is the
 	// only thing left that says why the item is grey.
-	if !enabled && (it.NoteWhen == nil || it.NoteWhen()) {
-		note := it.Note
-		if it.NoteText != nil {
-			note = it.NoteText()
-		}
-		if note != "" {
+	if !enabled {
+		if note := it.disabledNote(); note != "" {
 			return note
 		}
 	}
@@ -189,6 +192,18 @@ func rowSuffix(it MenuItem, enabled bool) string {
 		return "▸"
 	}
 	return it.Shortcut
+}
+
+// disabledNote is the note a disabled it shows: NoteText's or Note, when
+// NoteWhen (if set) agrees; empty otherwise. It does not check Enabled.
+func (it MenuItem) disabledNote() string {
+	if it.NoteWhen != nil && !it.NoteWhen() {
+		return ""
+	}
+	if it.NoteText != nil {
+		return it.NoteText()
+	}
+	return it.Note
 }
 
 // menuRowStyles returns the label and suffix styles for one item — disabled

@@ -11,6 +11,8 @@ import (
 	"github.com/radix29/tuikit/widgets"
 )
 
+var _ core.FocusEntrant = (*core.FocusGroup[int])(nil)
+
 func boundGrid(x int, value string) *controls.DataGrid {
 	g := controls.NewDataGrid()
 	g.SetCellCursor(true)

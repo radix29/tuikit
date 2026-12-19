@@ -163,12 +163,20 @@ func (v *GridDetailView) HandleKey(ev *tcell.EventKey) bool {
 	if v.OverlayActive() {
 		return v.Grid.HandleKey(ev)
 	}
-	if ev.Key() == tcell.KeyTab {
+	// Tab steps grid -> field -> out; reverse Tab undoes it, field -> grid -> out.
+	switch core.TabDirection(ev) {
+	case 1:
 		if !v.fieldFocused && v.fieldVisible {
 			v.SetFieldFocused(true)
 			return true
 		}
 		v.SetFieldFocused(false)
+		return false
+	case -1:
+		if v.fieldFocused {
+			v.SetFieldFocused(false)
+			return true
+		}
 		return false
 	}
 	if v.Details.HandleKey(ev) {

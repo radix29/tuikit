@@ -268,17 +268,14 @@ func (d *TypedConfirmDialog) HandleKey(ev *tcell.EventKey) bool {
 		return false
 	}
 	n := typedConfirmFocus(len(d.buttons) + 1)
+	if dir := core.TabDirection(ev); dir != 0 {
+		d.focus = (d.focus + n + typedConfirmFocus(dir)) % n
+		d.syncFocus()
+		return true
+	}
 	switch ev.Key() {
 	case tcell.KeyEscape:
 		d.finish(ConfirmNo)
-		return true
-	case tcell.KeyTab:
-		d.focus = (d.focus + 1) % n
-		d.syncFocus()
-		return true
-	case tcell.KeyBacktab:
-		d.focus = (d.focus + n - 1) % n
-		d.syncFocus()
 		return true
 	case tcell.KeyEnter:
 		// Enter with the keyboard in the input answers the question the dialog is

@@ -37,6 +37,11 @@ func (g *FocusGroup[T]) SetStops(stops ...FocusStop[T]) {
 	g.Sync()
 }
 
+// StopCount and Stop expose the registered stops in traversal order, available
+// or not, for a composition routing the mouse to the same children.
+func (g *FocusGroup[T]) StopCount() int          { return len(g.stops) }
+func (g *FocusGroup[T]) Stop(i int) FocusStop[T] { return g.stops[i] }
+
 func (g *FocusGroup[T]) Focused() bool { return g.focused }
 func (g *FocusGroup[T]) Selected() T   { return g.selected }
 
@@ -173,11 +178,13 @@ func (g *FocusGroup[T]) FocusedClipboardTarget() ClipboardTarget {
 func (g *FocusGroup[T]) enter(i int, reverse bool) {
 	g.selected = g.stops[i].ID
 	g.Sync()
-	if child, ok := g.stops[i].Control.(interface{ FocusEntry(bool) }); ok {
+	if child, ok := g.stops[i].Control.(FocusEntrant); ok {
 		child.FocusEntry(reverse)
 	}
 }
 
+// FocusEntry implements FocusEntrant: it selects the first (or, reversed, the
+// last) available stop and forwards the direction to it.
 func (g *FocusGroup[T]) FocusEntry(reverse bool) {
 	start, dir := 0, 1
 	if reverse {

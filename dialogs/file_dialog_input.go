@@ -88,14 +88,8 @@ func (d *FileDialog) HandleKey(ev *tcell.EventKey) bool {
 	if !d.Visible() {
 		return false
 	}
-	switch ev.Key() {
-	case tcell.KeyEscape:
-		d.cancel()
-		return true
-	case tcell.KeyEnter:
-		d.confirmFocused()
-		return true
-	case tcell.KeyTab:
+	switch core.TabDirection(ev) {
+	case 1:
 		switch d.focus {
 		case ffPath:
 			if d.completeField(d.pathField, true) {
@@ -108,8 +102,16 @@ func (d *FileDialog) HandleKey(ev *tcell.EventKey) bool {
 		}
 		d.setFocus((d.focus + 1) % 4)
 		return true
-	case tcell.KeyBacktab:
+	case -1: // never completes: Shift+Tab only steps back
 		d.setFocus((d.focus - 1 + 4) % 4)
+		return true
+	}
+	switch ev.Key() {
+	case tcell.KeyEscape:
+		d.cancel()
+		return true
+	case tcell.KeyEnter:
+		d.confirmFocused()
 		return true
 	}
 

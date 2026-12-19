@@ -311,10 +311,7 @@ func (f *Form) FocusEntry(reverse bool) {
 func (f *Form) FocusNext() bool {
 	for i := f.focus + 1; i < len(f.rows); i++ {
 		if f.focusableAt(i) {
-			f.setFocus(i)
-			if row, ok := f.rows[i].(interface{ FocusEntry(bool) }); ok {
-				row.FocusEntry(false)
-			}
+			f.enter(i, false)
 			return true
 		}
 	}
@@ -326,15 +323,21 @@ func (f *Form) FocusNext() bool {
 func (f *Form) FocusPrev() bool {
 	for i := f.focus - 1; i >= 0; i-- {
 		if f.focusableAt(i) {
-			f.setFocus(i)
-			if row, ok := f.rows[i].(interface{ FocusEntry(bool) }); ok {
-				row.FocusEntry(true)
-			}
+			f.enter(i, true)
 			return true
 		}
 	}
 	f.focusFields()
 	return false
+}
+
+// enter focuses row i reached by stepping, telling a core.FocusEntrant row
+// (FieldsRow) which end it was entered from.
+func (f *Form) enter(i int, reverse bool) {
+	f.setFocus(i)
+	if e, ok := f.rows[i].(core.FocusEntrant); ok {
+		e.FocusEntry(reverse)
+	}
 }
 
 func (f *Form) setFocus(i int) {
@@ -413,6 +416,12 @@ func (f *Form) FocusedField() Field {
 	if row, ok := f.FocusedRow().(*FieldRow); ok {
 		return row.Field
 	}
+	if row, ok := f.FocusedRow().(*FieldsRow); ok {
+		if i := row.FocusedField(); i >= 0 && i < len(row.fields) {
+			return row.fields[i]
+		}
+		return nil
+	}
 	if row, ok := f.FocusedRow().(interface{ FocusedField() Field }); ok {
 		return row.FocusedField()
 	}
@@ -428,6 +437,10 @@ func (f *Form) FocusField(field Field) bool {
 		match := false
 		if r, ok := row.(*FieldRow); ok {
 			match = r.Field == field
+		} else if r, ok := row.(*FieldsRow); ok {
+			if j := slices.Index(r.fields, field); j >= 0 {
+				match = r.FocusField(j)
+			}
 		} else if r, ok := row.(interface{ FocusField(Field) bool }); ok {
 			match = r.FocusField(field)
 		}

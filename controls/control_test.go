@@ -78,6 +78,7 @@ var (
 		core.DragCanceller
 		core.Overlay
 		core.ClipboardHost
+		core.FocusEntrant
 	} = (*TabGroup)(nil)
 	_ interface {
 		core.Focusable

@@ -17,7 +17,7 @@ func (g *DataGrid) Draw(s tcell.Screen) {
 		g.computeColWidths()
 	}
 	core.FillRect(s, g.rect, ' ', theme.StylePanel())
-	if g.rect.W <= 0 || g.rect.H < 3 {
+	if !g.drawn() {
 		return
 	}
 	gw := g.gutterWidth()

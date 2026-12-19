@@ -58,6 +58,17 @@ type Focusable interface {
 	Focused() bool
 }
 
+// FocusEntrant is a composite that chooses where keyboard focus lands when Tab
+// arrives from outside it: FocusEntry(false) enters at its first eligible stop
+// (Tab), FocusEntry(true) at its last (Shift+Tab). A host's focus ring calls it
+// after focusing the composite, so the entry stop matches the direction the
+// user came from instead of whichever stop was last selected. FocusGroup,
+// containers.Panes (through it), controls.TabGroup and propsheet.Form
+// implement it, and FocusGroup forwards the direction to a stop implementing it.
+type FocusEntrant interface {
+	FocusEntry(reverse bool)
+}
+
 // DragCanceller is a control holding a mouse-gesture latch a host may need to
 // drop without a release: CancelMouseDrag forgets the held press (and any thumb
 // drag) without moving the cursor, the selection or the scroll. For a host

@@ -161,17 +161,14 @@ func (d *PromptDialog) HandleKey(ev *tcell.EventKey) bool {
 	if !d.Visible() {
 		return false
 	}
+	if dir := core.TabDirection(ev); dir != 0 {
+		d.focus = (d.focus + 3 + promptFocus(dir)) % 3
+		d.syncFocus()
+		return true
+	}
 	switch ev.Key() {
 	case tcell.KeyEscape:
 		d.cancel()
-		return true
-	case tcell.KeyTab:
-		d.focus = (d.focus + 1) % 3
-		d.syncFocus()
-		return true
-	case tcell.KeyBacktab:
-		d.focus = (d.focus + 3 - 1) % 3
-		d.syncFocus()
 		return true
 	case tcell.KeyEnter:
 		if d.focus == promptFocusCancel {
