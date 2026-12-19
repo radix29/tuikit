@@ -146,3 +146,22 @@ func TestFieldsRowClipboardFocusPicksTheTextField(t *testing.T) {
 		t.Fatal("a right-click on the value field did not make it the target")
 	}
 }
+
+// FormDialog.FocusField reaches a field borrowed by a FieldsRow, and the Form
+// reports it as the focused field: validation focus names the widget at fault.
+func TestFormDialogFocusFieldReachesAFieldsRowField(t *testing.T) {
+	d, _, rows, _ := fieldsRowRig(t)
+	d.HandleKey(tcell.NewEventKey(tcell.KeyBacktab, "", tcell.ModNone))
+	if !d.ButtonsFocused() {
+		t.Fatal("Backtab from the first field should reach the button row")
+	}
+	if !d.FocusField(rows[1].value) {
+		t.Fatal("FocusField refused a FieldsRow field")
+	}
+	if d.ButtonsFocused() || !rows[1].value.Focused() || rows[0].op.Focused() {
+		t.Fatal("FocusField did not move focus to the second row's value field")
+	}
+	if got := d.Form.FocusedField(); got != rows[1].value {
+		t.Fatalf("FocusedField = %v, want the second row's value field", got)
+	}
+}

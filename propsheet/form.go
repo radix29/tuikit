@@ -390,14 +390,6 @@ func (f *Form) FocusCopyableAt(x, y int) bool {
 		if _, grid := row.(*GridRow); grid {
 			return false
 		}
-		if cf, ok := row.(core.ClipboardFocuser); ok {
-			// A row of several fields picks the one under (x, y) itself.
-			if !f.focusableAt(b.row) || !cf.FocusClipboardTargetAt(x, y) {
-				return false
-			}
-			f.setFocus(b.row)
-			return true
-		}
 		_, copyable := row.(Copyable)
 		if (!copyable && rowClipboardTarget(row) == nil) || !f.focusableAt(b.row) {
 			return false
@@ -424,6 +416,12 @@ func (f *Form) FocusedField() Field {
 	if row, ok := f.FocusedRow().(*FieldRow); ok {
 		return row.Field
 	}
+	if row, ok := f.FocusedRow().(*FieldsRow); ok {
+		if i := row.FocusedField(); i >= 0 && i < len(row.fields) {
+			return row.fields[i]
+		}
+		return nil
+	}
 	if row, ok := f.FocusedRow().(interface{ FocusedField() Field }); ok {
 		return row.FocusedField()
 	}
@@ -439,6 +437,10 @@ func (f *Form) FocusField(field Field) bool {
 		match := false
 		if r, ok := row.(*FieldRow); ok {
 			match = r.Field == field
+		} else if r, ok := row.(*FieldsRow); ok {
+			if j := slices.Index(r.fields, field); j >= 0 {
+				match = r.FocusField(j)
+			}
 		} else if r, ok := row.(interface{ FocusField(Field) bool }); ok {
 			match = r.FocusField(field)
 		}
