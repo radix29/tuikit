@@ -178,11 +178,13 @@ func (g *FocusGroup[T]) FocusedClipboardTarget() ClipboardTarget {
 func (g *FocusGroup[T]) enter(i int, reverse bool) {
 	g.selected = g.stops[i].ID
 	g.Sync()
-	if child, ok := g.stops[i].Control.(interface{ FocusEntry(bool) }); ok {
+	if child, ok := g.stops[i].Control.(FocusEntrant); ok {
 		child.FocusEntry(reverse)
 	}
 }
 
+// FocusEntry implements FocusEntrant: it selects the first (or, reversed, the
+// last) available stop and forwards the direction to it.
 func (g *FocusGroup[T]) FocusEntry(reverse bool) {
 	start, dir := 0, 1
 	if reverse {

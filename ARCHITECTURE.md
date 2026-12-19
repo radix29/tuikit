@@ -763,7 +763,8 @@ Hosts retain their gesture owner and wheel policy.
 HandleKey offers an open popup first, then the actual child. HandleNavigation only traverses plain
 Tab/Backtab, so a host can let Form traverse rows but reserve Tab to leave an
 editor. Both use `core.TabDirection`, including advanced Tab+Shift reporting,
-without taking Ctrl/Alt chords. FocusEntry enters the first/last eligible stop
+without taking Ctrl/Alt chords. FocusEntry (`core.FocusEntrant`, which hosts
+assert on for Tab arriving from outside) enters the first/last eligible stop
 and forwards the direction to a child supporting FocusEntry; Form uses its
 first/last enabled row. Boundaries prepare the opposite entry and return false
 unless Wrap is set. Modal FieldRing keeps its button-row and consumption policy.

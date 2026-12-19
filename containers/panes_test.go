@@ -9,6 +9,9 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+// A host's Tab-entry assertion finds Panes (through its FocusGroup).
+var _ core.FocusEntrant = (*Panes[int])(nil)
+
 // fakePane records the mouse events and cancellations it receives.
 type fakePane struct {
 	rect      core.Rect
