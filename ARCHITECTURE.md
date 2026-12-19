@@ -149,6 +149,11 @@ its own and fills its queue before any worker starts, so a dead worker cannot
 block the producer; `Tick` is the redraw clock a spinner drawn from elapsed
 time needs, stopped when the caller closes `done` (`loop/runner_test.go`). Like `Poster`, it is plumbing the
 host calls, not a control: the rule below still holds.
+`loop.EventLoop` is the loop around them: each `Dispatch` drains the
+`Poster` first, gives the host's `Filter` (a bracketed paste) first refusal,
+then routes the event to the host's handlers; `Run` draws after each event
+except a pointer motion with more already queued, so an all-motion drag costs
+one frame per burst rather than one per cell (`loop/eventloop_test.go`).
 
 `loop.RunLatest` composes Latest and Runner for one result, including errors.
 Call it on the UI goroutine with a request snapshot. Work runs in the
@@ -1224,7 +1229,9 @@ tuikit/
 │               a task and its context, Progress/Done post from the worker,
 │               Finish settles it with the cancelled-vs-failed rule
 │               ProgressDialog.Run also keeps; ErrTaskPanicked; Keep caps
-│               the history, never evicting a running task).
+│               the history, never evicting a running task),
+│               eventloop.go (EventLoop: drain, filter, dispatch, draw;
+│               queued pointer motion skips its frame).
 │               ARCHITECTURE.md § Threading
 ├── tuikittest/ Test kit, imported by _test files only — screen.go (Screen: a
 │               core.Buffer with Find/RowOf/Snapshot/SetSize),

@@ -31,7 +31,7 @@ File-level detail: `ARCHITECTURE.md` § File map.
 | `controls/editor` | Text editor: search, undo, block selection, completion, XML/JSON highlighters |
 | `charts` | Terminal charts (history, bar, stacked, KPI), titled `Panel` composition, cached `ChartCanvas` with viewport/input and readout hooks |
 | `clipboard` | System clipboard (native, Win32, OSC 52) and paste handling |
-| `loop` | Async plumbing: `Poster`, `Latest`, `RunLatest`, `Runner`, `Tasks` |
+| `loop` | Async plumbing: `Poster`, `Latest`, `RunLatest`, `Runner`, `Tasks`; the `EventLoop` that drains, dispatches and draws |
 | `propsheet` | Multi-page `PropertySheet`, single-page `FormDialog`, reusable `Form` rows, typed `FilterGrid`, grid/detail bindings and `StatusAction` button feedback |
 | `tuikittest` | Test kit for `_test` files only |
 | `examples/` | Runnable programs (`spindemo`) |
