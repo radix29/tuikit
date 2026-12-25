@@ -67,6 +67,9 @@ type editorSearch struct {
 	// beginAnchored is set when the pattern holds `^` or `\A`, which a search over a
 	// line's tail would wrongly satisfy at the tail's start (wholeWordLocs).
 	beginAnchored bool
+	// positionOnly is set when the pattern can match nothing but a position (`^`,
+	// `$`, `\b`); see ReplaceAll.
+	positionOnly bool
 
 	matches []searchMatch
 	// found is set when FindNext selected a match. The current match is then the
@@ -75,7 +78,9 @@ type editorSearch struct {
 	// (rescanSpan) and Alt+Up moves the selected match to a row where an index or a
 	// stored position names another match, so Replace skipped the match the user
 	// selected. The selection is what every edit already carries along.
-	found      bool
+	found bool
+	// wrapped is SearchWrapped's answer.
+	wrapped    bool
 	scanned    bool
 	scanVer    uint64
 	scanDocPtr *Document
@@ -118,7 +123,8 @@ func (e *Editor) SetSearch(opts SearchOptions) error {
 		e.ClearSearch()
 		return err
 	}
-	e.search = editorSearch{opts: opts, re: re, beginAnchored: hasBeginAnchor(pat)}
+	e.search = editorSearch{opts: opts, re: re, beginAnchored: hasBeginAnchor(pat),
+		positionOnly: opts.Regexp && isPositionOnly(pat)}
 	e.search.setReplacement(opts.Replace)
 	if opts.InSelection && e.HasSelection() && !e.selBlock {
 		sr, sc, er, ec := e.selectionBounds()
@@ -420,6 +426,27 @@ func hasBeginAnchor(pat string) bool {
 	return walk(re)
 }
 
+// isPositionOnly reports whether pat, a pattern regexp.Compile accepted, is made
+// of position assertions alone.
+func isPositionOnly(pat string) bool {
+	re, err := syntax.Parse(pat, syntax.Perl)
+	if err != nil {
+		return false
+	}
+	var walk func(*syntax.Regexp) bool
+	walk = func(r *syntax.Regexp) bool {
+		switch r.Op {
+		case syntax.OpBeginLine, syntax.OpEndLine, syntax.OpBeginText, syntax.OpEndText,
+			syntax.OpWordBoundary, syntax.OpNoWordBoundary:
+			return true
+		case syntax.OpCapture, syntax.OpConcat, syntax.OpAlternate:
+			return !slices.ContainsFunc(r.Sub, func(sub *syntax.Regexp) bool { return !walk(sub) })
+		}
+		return false
+	}
+	return walk(re)
+}
+
 // rowRange returns the half-open range of row's matches in a row-sorted list,
 // [start, start) when the row has none.
 func rowRange(matches []searchMatch, row int) (start, end int) {
@@ -503,6 +530,10 @@ func (e *Editor) MatchPosition() (i, n int) {
 	return e.currentIndex(matches) + 1, len(matches)
 }
 
+// SearchWrapped reports whether the last FindNext went past the end (or, backwards,
+// the start) of what it searches and on from the other side, for a status readout.
+func (e *Editor) SearchWrapped() bool { return e.search.wrapped }
+
 // WordAtCursor returns the identifier the caret sits in or next to, or "" on
 // whitespace or punctuation, for Ctrl+F3, which needs the word without disturbing
 // the selection.
@@ -515,19 +546,19 @@ func (e *Editor) WordAtCursor() string {
 	// Prefer the word to the left when the caret sits just past its last rune, where
 	// a double-click or word-jump leaves it.
 	probe := col
-	if probe >= len(line) || !core.IsWordRune(line[probe]) {
-		if probe > 0 && core.IsWordRune(line[probe-1]) {
+	if probe >= len(line) || !e.isWordRune(line[probe]) {
+		if probe > 0 && e.isWordRune(line[probe-1]) {
 			probe--
 		} else {
 			return ""
 		}
 	}
 	start := probe
-	for start > 0 && core.IsWordRune(line[start-1]) {
+	for start > 0 && e.isWordRune(line[start-1]) {
 		start--
 	}
 	end := probe
-	for end < len(line) && core.IsWordRune(line[end]) {
+	for end < len(line) && e.isWordRune(line[end]) {
 		end++
 	}
 	return string(line[start:end])
@@ -572,6 +603,7 @@ func (e *Editor) HasSearchScope() bool {
 // cursor, not the previous match's index, so Find Next after clicking elsewhere
 // continues from where the user is looking.
 func (e *Editor) FindNext(dir int) bool {
+	e.search.wrapped = false
 	matches := e.findableMatches()
 	if len(matches) == 0 {
 		e.search.found = false
@@ -595,7 +627,7 @@ func (e *Editor) FindNext(dir int) bool {
 			}
 		}
 		if idx < 0 {
-			idx = 0 // wrap to the top
+			idx, e.search.wrapped = 0, true // wrap to the top
 		}
 	} else {
 		row, col := e.cursorRow, e.cursorCol
@@ -611,7 +643,7 @@ func (e *Editor) FindNext(dir int) bool {
 			}
 		}
 		if idx < 0 {
-			idx = len(matches) - 1 // wrap to the bottom
+			idx, e.search.wrapped = len(matches)-1, true // wrap to the bottom
 		}
 	}
 	e.search.found = true
@@ -648,7 +680,7 @@ func (e *Editor) FindAtCursor() bool {
 	if pick < 0 {
 		return e.FindNext(1)
 	}
-	e.search.found = true
+	e.search.found, e.search.wrapped = true, false
 	e.selectMatch(matches[pick])
 	return true
 }
@@ -664,7 +696,7 @@ func (e *Editor) FindSelected() bool {
 	if i < 0 || !e.matchInScope(matches[i]) {
 		return false
 	}
-	e.search.found = true
+	e.search.found, e.search.wrapped = true, false
 	e.selectMatch(matches[i])
 	return true
 }
@@ -872,31 +904,16 @@ func (e *Editor) replaceMatches(targets []searchMatch, repls []string) {
 // ReplaceAll replaces every match in the document (under InSelection with a
 // selection active at SetSearch time, every match inside it) and returns how many
 // it replaced. The whole run is one undo step.
+//
+// A Regexp search for a position alone, which Find has nothing to select for,
+// inserts the Replace text there: `^` and `$` at the start and end of every line,
+// empty lines included. The zero-width matches of any other pattern (`x*`) are
+// left out, as Find leaves them out.
 func (e *Editor) ReplaceAll() int {
 	if e.readOnly || e.search.re == nil {
 		return 0
 	}
-	matches := e.scanMatches()
-	targets := make([]searchMatch, 0, len(matches))
-	for _, m := range matches {
-		if e.matchInScope(m) {
-			targets = append(targets, m)
-		}
-	}
-	// Every replacement is worked out before the first is made, so each expands
-	// against its row as it was (replacementFor).
-	repls := make([]string, 0, len(targets))
-	lineRow, line := -1, (*lineSubmatches)(nil)
-	for _, m := range targets {
-		if m.row != lineRow {
-			lineRow, line = m.row, e.search.submatchesOf(e.doc.Line(m.row))
-		}
-		if repl, ok := e.search.replacementFor(m, line); ok {
-			targets[len(repls)] = m
-			repls = append(repls, repl)
-		}
-	}
-	targets = targets[:len(repls)]
+	targets, repls := e.replacements()
 	if len(targets) == 0 {
 		return 0
 	}
@@ -905,6 +922,67 @@ func (e *Editor) ReplaceAll() int {
 	e.search.found = false
 	e.settleCursor()
 	return len(targets)
+}
+
+// replacements returns what ReplaceAll replaces, in document order, and with
+// what. Every replacement is worked out before the first is made, so each expands
+// against its row as it was.
+func (e *Editor) replacements() (targets []searchMatch, repls []string) {
+	s := &e.search
+	if s.positionOnly {
+		return e.insertions()
+	}
+	lineRow, line := -1, (*lineSubmatches)(nil)
+	for _, m := range e.scanMatches() {
+		if !e.matchInScope(m) {
+			continue
+		}
+		if m.row != lineRow {
+			lineRow, line = m.row, s.submatchesOf(e.doc.Line(m.row))
+		}
+		if repl, ok := s.replacementFor(m, line); ok {
+			targets, repls = append(targets, m), append(repls, repl)
+		}
+	}
+	return targets, repls
+}
+
+// insertions is replacements for a search whose matches are all zero-width,
+// which the match list does not hold.
+func (e *Editor) insertions() (targets []searchMatch, repls []string) {
+	s := &e.search
+	if s.opts.WholeWord {
+		return nil, nil // no word to be whole
+	}
+	e.syncScope()
+	for row, runes := range e.doc.Lines() {
+		if s.selValid && (row < s.selStartRow || row > s.selEndRow) {
+			continue
+		}
+		line := s.submatchesOf(runes)
+		for _, loc := range line.locs {
+			m := searchMatch{row: row, startCol: loc[0], endCol: loc[1]}
+			if line.byteToRune != nil {
+				m.startCol, m.endCol = line.byteToRune[loc[0]], line.byteToRune[loc[1]]
+			}
+			if !e.matchInScope(m) || e.pastScopeLine(m) {
+				continue
+			}
+			repl := string(s.re.ExpandString(nil, s.template, line.text, loc))
+			if repl != "" {
+				targets, repls = append(targets, m), append(repls, repl)
+			}
+		}
+	}
+	return targets, repls
+}
+
+// pastScopeLine reports whether m is on the row a scope of whole lines only
+// touches, ending at its column 0: `^` there is a line the user did not select
+// (affectedLineRange).
+func (e *Editor) pastScopeLine(m searchMatch) bool {
+	s := &e.search
+	return s.selValid && s.selEndCol == 0 && s.selEndRow > s.selStartRow && m.row == s.selEndRow
 }
 
 // matchInScope reports whether m falls within an InSelection run's captured

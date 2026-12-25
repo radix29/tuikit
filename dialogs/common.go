@@ -41,13 +41,15 @@ var Strings = struct {
 	// FindReplaceDialog: titles, field and option labels, the buttons Close
 	// doesn't cover, and its status line — MatchCount (%d matches), MatchAt
 	// (match %d of %d, line %d, col %d; also MatchStatus), NoMatches (%q the
-	// term), Replaced (%d replacements), InvalidRegex (%s the compile error).
+	// term), Replaced (%d replacements), InvalidRegex (%s the compile error),
+	// Wrapped (added to MatchAt when the search went round).
 	FindTitle, ReplaceTitle                                       string
 	FindWhat, ReplaceWith                                         string
 	MatchCase, MatchWholeWord, RegularExpression, InSelectionOnly string
 	FindNext, FindPrevious, ReplaceButton, ReplaceAll             string
-	EnterSearchTerm, NoMatchesInSelection                         string
+	EnterSearchTerm, NoMatchesInSelection, NoColumnSelection      string
 	MatchCount, MatchAt, NoMatches, Replaced, InvalidRegex        string
+	Wrapped                                                       string
 
 	// KeyDiagnosticsDialog: title, the line shown while the log is empty, and
 	// its Copy button.
@@ -111,6 +113,8 @@ var Strings = struct {
 	ReplaceAll:           "Replace All",
 	EnterSearchTerm:      "Enter something to find",
 	NoMatchesInSelection: "No matches inside the selection",
+	NoColumnSelection:    "In selection only: not available for a column selection",
+	Wrapped:              " (wrapped)",
 	MatchCount:           "%d match(es)",
 	MatchAt:              "Match %d of %d — line %d, col %d",
 	NoMatches:            "No matches for %q",

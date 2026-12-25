@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -431,12 +432,38 @@ func (e *Editor) keyEnter(k keyCtx) keyOutcome {
 	var indent string
 	if !wasBlock {
 		indent = e.leadingIndentForNewLine() + strings.Repeat(" ", e.smartIndentBonus())
+		e.trimAtBreak()
 	}
 	e.insertNewline()
 	for _, r := range indent {
 		e.insertRune(r)
 	}
 	return keyActed
+}
+
+// trimAtBreak removes the blanks Enter would strand at the caret: a line of
+// blanks left of it, which would stay behind as trailing spaces, and after text
+// the blanks right of it, which would push the new line past its indent. Blanks
+// right of an indent stay, as they are the rest of it.
+//
+// Only code is trimmed: blanks in a span SetTabExpansion's rule calls data are
+// part of a value, and with no such rule everything is data.
+func (e *Editor) trimAtBreak() {
+	if e.dataSpans == nil {
+		return
+	}
+	line, col := e.doc.Line(e.cursorRow), e.cursorCol
+	lo, hi := col, col+leadingBlanks(line[col:])
+	if leadingBlanks(line) >= col {
+		lo, hi = 0, col
+	}
+	if lo == hi || slices.ContainsFunc(e.dataSpans(e.doc, e.cursorRow), func(s LineSpan) bool {
+		return s.Start < hi && s.Start+s.Len > lo
+	}) {
+		return
+	}
+	e.doc.setLine(e.cursorRow, slices.Concat(line[:lo], line[hi:]))
+	e.cursorCol = lo
 }
 
 func (e *Editor) keyBackspace(k keyCtx) keyOutcome {

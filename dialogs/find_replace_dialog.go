@@ -190,7 +190,7 @@ func (d *FindReplaceDialog) Fields() editor.SearchOptions {
 func (d *FindReplaceDialog) Status() (msg string, isErr bool) { return d.status, d.statusErr }
 
 // MatchStatus is the readout for e's current match — "Match 2 of 7 — line 143,
-// col 12", or a bare count with none current. The dialog's status line and a
+// col 12", with "(wrapped)" after a search that went round, or a bare count with none current. The dialog's status line and a
 // host's repeat-search status (F3 with the dialog closed) both use it, so the
 // two agree.
 func MatchStatus(e *editor.Editor) string {
@@ -199,7 +199,11 @@ func MatchStatus(e *editor.Editor) string {
 	if !ok {
 		return fmt.Sprintf(Strings.MatchCount, n)
 	}
-	return fmt.Sprintf(Strings.MatchAt, i, n, line, col)
+	s := fmt.Sprintf(Strings.MatchAt, i, n, line, col)
+	if e.SearchWrapped() {
+		s += Strings.Wrapped
+	}
+	return s
 }
 
 // width is the dialog's width for the current mode: the floor, or the button
@@ -303,6 +307,15 @@ func (d *FindReplaceDialog) scopeMissing() bool {
 	return d.target.SearchOpts().InSelection && !d.target.HasSearchScope()
 }
 
+// scopeMissingText says why "in selection only" replaced nothing. A column
+// selection is no scope, whatever matches it covers.
+func (d *FindReplaceDialog) scopeMissingText() string {
+	if d.scopeMissing() && d.target.HasBlockSelection() {
+		return Strings.NoColumnSelection
+	}
+	return Strings.NoMatchesInSelection
+}
+
 func (d *FindReplaceDialog) doFind(dir int) {
 	if !d.ensureSearch() {
 		return
@@ -320,7 +333,7 @@ func (d *FindReplaceDialog) doReplace() {
 	}
 	if d.scopeMissing() {
 		// Finding instead, as below, would step through matches Replace never touches.
-		d.setStatus(Strings.NoMatchesInSelection, true)
+		d.setStatus(d.scopeMissingText(), true)
 		return
 	}
 	if d.target.ReplaceCurrent() {
@@ -346,7 +359,7 @@ func (d *FindReplaceDialog) doReplaceAll() {
 	case n > 0:
 		d.setStatus(fmt.Sprintf(Strings.Replaced, n), false)
 	case d.cbSel.Checked():
-		d.setStatus(Strings.NoMatchesInSelection, true)
+		d.setStatus(d.scopeMissingText(), true)
 	default:
 		d.setStatus(fmt.Sprintf(Strings.NoMatches, d.fFind.Value()), true)
 	}

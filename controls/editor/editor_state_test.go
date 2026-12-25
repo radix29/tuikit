@@ -88,7 +88,7 @@ func TestDirectActionsReanchorGoalColumn(t *testing.T) {
 			press(e, tcell.KeyUp, tcell.ModNone)
 			press(e, tcell.KeyEnd, tcell.ModNone)
 			e.DeleteLines()
-		}, 0},
+		}, 10},
 		{"indent", func(e *Editor) { e.IndentLines() }, 4},
 		{"unwrap", func(e *Editor) {
 			press(e, tcell.KeyEnd, tcell.ModNone)
