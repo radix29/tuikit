@@ -1,5 +1,7 @@
 package propsheet
 
+import "github.com/radix29/gokit/slicex"
+
 // FilterIndex is the filtered view a filter box keeps over a grid's list: the
 // grid shows Rows, and its row i addresses At(i), never the full list. The
 // full list (SetItems) stays the host's; Apply narrows it by a term through
@@ -74,11 +76,7 @@ func (f *FilterIndex[T]) Visible() []T { return f.visible }
 
 // Rows renders the filtered list as grid rows, one cells call per item.
 func (f *FilterIndex[T]) Rows(cells func(T) []string) [][]string {
-	rows := make([][]string, len(f.visible))
-	for i, it := range f.visible {
-		rows[i] = cells(it)
-	}
-	return rows
+	return slicex.Map(f.visible, cells)
 }
 
 // FilterRow returns the filter box driving the index: a Text row, width

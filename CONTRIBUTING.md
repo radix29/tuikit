@@ -16,7 +16,7 @@ Read these first:
 ## Rules that shape the code
 
 - Dependencies are the standard library, tcell v3, displaywidth and gokit's
-  `textenc`, nothing else. `TestTuikitImportsOnlyItsDeclaredDependencies` and `TestTuikitLayering`
+  `slicex` and `textenc`, nothing else. `TestTuikitImportsOnlyItsDeclaredDependencies` and `TestTuikitLayering`
   enforce this and the one-way package graph.
 - Use `core.DisplayWidth`, never `len(s)`, for column math.
 - Check `go doc` or the module cache before writing a tcell call; tcell v3 has

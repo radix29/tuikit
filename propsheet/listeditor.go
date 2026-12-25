@@ -3,6 +3,7 @@ package propsheet
 import (
 	"strings"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/widgets"
 )
@@ -122,12 +123,7 @@ func NewListEditor[E comparable](spec ListEditorSpec[E]) *ListEditor[E] {
 }
 
 func (l *ListEditor[E]) rows() [][]string {
-	items := l.spec.Items()
-	out := make([][]string, len(items))
-	for i, e := range items {
-		out[i] = l.spec.Cells(e)
-	}
-	return out
+	return slicex.Map(l.spec.Items(), l.spec.Cells)
 }
 
 // sync makes the grid's selected item current and shows it.

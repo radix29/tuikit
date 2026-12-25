@@ -706,10 +706,7 @@ func (e *Editor) replaceMatch(m searchMatch, repl string) {
 	pieces := strings.Split(normalizeEOL(repl), "\n")
 	head, tail := line[:m.startCol], line[m.endCol:]
 
-	rows := make([][]rune, len(pieces))
-	for i, p := range pieces {
-		rows[i] = []rune(p)
-	}
+	rows := runeLines(pieces)
 	last := len(rows) - 1
 	lastLen := len(rows[last])
 	rows[0] = slices.Concat(head, rows[0])

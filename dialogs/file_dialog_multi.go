@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -71,10 +72,7 @@ func (d *FileDialog) chooseMarked() {
 	// Marked rows are distinct files of this listing already: no directory
 	// probe or duplicate check, each of which would scan the listing per row.
 	fs := d.FileSystem()
-	paths := make([]string, len(idx))
-	for k, i := range idx {
-		paths[k] = fs.Join(d.dir, d.entries[i].Name)
-	}
+	paths := slicex.Map(idx, func(i int) string { return fs.Join(d.dir, d.entries[i].Name) })
 	d.Hide()
 	d.onChooseMany(paths)
 }
@@ -250,10 +248,7 @@ func (d *FileDialog) markedText() string {
 	case 1:
 		return d.entries[idx[0]].Name
 	}
-	names := make([]string, len(idx))
-	for k, i := range idx {
-		names[k] = `"` + d.entries[i].Name + `"`
-	}
+	names := slicex.Map(idx, func(i int) string { return `"` + d.entries[i].Name + `"` })
 	return strings.Join(names, " ")
 }
 

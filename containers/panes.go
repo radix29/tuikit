@@ -2,6 +2,7 @@ package containers
 
 import (
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/layout"
 )
@@ -138,10 +139,7 @@ func (p *Panes[T]) HandleMouse(ev *tcell.EventMouse) bool {
 func (p *Panes[T]) Intercept(ev *tcell.EventMouse) (handled, done bool) {
 	if ev.Buttons() == tcell.ButtonNone {
 		p.gesture.Release()
-		extra := make([]core.MouseHandler, len(p.splitters))
-		for i, sp := range p.splitters {
-			extra[i] = sp
-		}
+		extra := slicex.Map(p.splitters, func(sp *layout.Splitter) core.MouseHandler { return sp })
 		return p.ReleaseMouse(ev, extra...), true
 	}
 	if p.gesture.Cancelled() {

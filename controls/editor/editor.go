@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -504,12 +505,12 @@ func (e *Editor) SetText(text string) {
 // stores them: line endings folded (normalizeEOL), one []rune per line. Its
 // callers then expand the code tabs (expandNewLines).
 func (e *Editor) splitText(text string) [][]rune {
-	parts := strings.Split(normalizeEOL(text), "\n")
-	lines := make([][]rune, len(parts))
-	for i, p := range parts {
-		lines[i] = []rune(p)
-	}
-	return lines
+	return runeLines(strings.Split(normalizeEOL(text), "\n"))
+}
+
+// runeLines returns each of parts as a fresh rune line.
+func runeLines(parts []string) [][]rune {
+	return slicex.Map(parts, func(p string) []rune { return []rune(p) })
 }
 
 // SetLineBuffer is SetText for a document built off the UI goroutine: it

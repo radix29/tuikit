@@ -409,10 +409,7 @@ func (e *Editor) insertText(parts []string) {
 	}
 	line := e.doc.Line(e.cursorRow)
 	left, right := line[:e.cursorCol], line[e.cursorCol:]
-	with := make([][]rune, len(parts))
-	for i, p := range parts {
-		with[i] = []rune(p)
-	}
+	with := runeLines(parts)
 	last := len(with) - 1
 	endCol := len(with[last])
 	if last == 0 {

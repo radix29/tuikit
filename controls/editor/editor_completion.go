@@ -416,10 +416,7 @@ func (e *Editor) commitCompletionItem(item CompletionItem, from int) {
 		}
 		parts[len(parts)-1] += " "
 	}
-	with := make([][]rune, len(parts))
-	for i, part := range parts {
-		with[i] = []rune(part)
-	}
+	with := runeLines(parts)
 	with[0] = append(append(make([]rune, 0, from+len(with[0])), line[:from]...), with[0]...)
 	last := len(with) - 1
 	endCol := len(with[last])

@@ -2,6 +2,7 @@ package layout
 
 import (
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -440,14 +441,13 @@ func (pm *PanelManager) scrollCombo(delta int) {
 // not closable). It stops at the first tab that does not fit, so segment i
 // belongs to panel first+i.
 func (pm *PanelManager) tabLayout(first, limit int) [][]core.TabSegment {
-	widths := make([][]int, 0, len(pm.panels)-first)
-	for _, panel := range pm.panels[first:] {
+	widths := slicex.Map(pm.panels[first:], func(panel Panel) []int {
 		closeW := 0
 		if PanelClosable(panel) {
 			closeW = core.DisplayWidth(tabCloseGlyph)
 		}
-		widths = append(widths, []int{core.TabLabelWidth(tabLabelText(panel, limit)), closeW})
-	}
+		return []int{core.TabLabelWidth(tabLabelText(panel, limit)), closeW}
+	})
 	return core.TabStripSegments(pm.tabRect().X, widths, pm.tabMaxX())
 }
 

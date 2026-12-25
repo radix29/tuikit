@@ -5,6 +5,7 @@ import (
 	"reflect"
 	"slices"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 )
@@ -179,15 +180,14 @@ func (c *ChoiceSelector[T]) InlineCells() ([]controls.ToolCell, error) {
 	if err != nil {
 		return nil, err
 	}
-	cells := make([]controls.ToolCell, 0, len(offer.values))
-	for _, value := range offer.values {
-		cells = append(cells, controls.ToolCell{
+	cells := slicex.Map(offer.values, func(value T) controls.ToolCell {
+		return controls.ToolCell{
 			Label:    c.config.Label(value),
 			Selected: present && value == current,
 			Gate:     func() (bool, string) { return c.permitted(ticket, value) },
 			Action:   func() { c.choose(ticket, value) },
-		})
-	}
+		}
+	})
 	return cells, nil
 }
 

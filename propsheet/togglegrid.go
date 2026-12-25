@@ -3,6 +3,7 @@ package propsheet
 import (
 	"slices"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/controls"
 )
 
@@ -225,11 +226,7 @@ func (t *ToggleGridRow) Revert() {
 }
 
 func cloneBoolMatrix(m [][]bool) [][]bool {
-	out := make([][]bool, len(m))
-	for i, row := range m {
-		out[i] = slices.Clone(row)
-	}
-	return out
+	return slicex.Map(m, slices.Clone[[]bool])
 }
 
 // toggleCell renders a toggle column's boolean as SSMS-style checkbox text, or a

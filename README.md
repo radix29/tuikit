@@ -11,7 +11,7 @@ go get github.com/radix29/tuikit
 ```
 
 Go 1.27+. Dependencies: tcell v3, clipperhouse/displaywidth and gokit's
-`textenc` — nothing else (`TestTuikitImportsOnlyItsDeclaredDependencies`).
+`slicex` and `textenc` — nothing else (`TestTuikitImportsOnlyItsDeclaredDependencies`).
 `ARCHITECTURE.md` has the long-form *why*: the mouse-gesture protocol, the
 dialog stack, and the rules that each came from a shipped bug.
 

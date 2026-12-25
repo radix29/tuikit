@@ -5,6 +5,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/widgets"
 )
 
@@ -103,10 +104,7 @@ func (d *FileDialog) completeText(val string, dirsOnly bool) (string, bool, bool
 	if len(candidates) == 0 {
 		return "", false, false
 	}
-	names := make([]string, len(candidates))
-	for i, e := range candidates {
-		names[i] = e.Name
-	}
+	names := slicex.Map(candidates, func(e FileEntry) string { return e.Name })
 	common := commonPrefix(names, fold)
 	if common == "" {
 		return "", false, false

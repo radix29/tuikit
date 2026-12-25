@@ -21,7 +21,7 @@ and tag gokit before tuikit).
 ## Rules that shape the code
 
 - **Dependencies: the standard library, tcell v3, displaywidth and gokit's
-  `textenc` — nothing else**, and nothing of any application. gokit is
+  `slicex` and `textenc` — nothing else**, and nothing of any application. gokit is
   standard-library only; reach for another gokit package only by adding it to
   `allowedExternal` deliberately.
   `TestTuikitImportsOnlyItsDeclaredDependencies` and `TestTuikitLayering`

@@ -3,6 +3,7 @@ package editor
 import (
 	"slices"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -50,11 +51,7 @@ type editorState struct {
 // deliberately, backspace's append(line[:c-1], line[c:]...) incidentally), which
 // would scribble over the step meant to undo them.
 func cloneLines(lines [][]rune) [][]rune {
-	out := make([][]rune, len(lines))
-	for i, l := range lines {
-		out[i] = slices.Clone(l)
-	}
-	return out
+	return slicex.Map(lines, slices.Clone[[]rune])
 }
 
 // linesBytes is the approximate heap cost of lines.

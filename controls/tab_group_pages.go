@@ -4,6 +4,7 @@ import (
 	"slices"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -52,10 +53,7 @@ func (g *TabGroup) SetPages(pages []TabPage) {
 	if g.pages == nil {
 		g.pages = []TabPage{}
 	}
-	g.Labels = make([]string, len(pages))
-	for i, page := range pages {
-		g.Labels[i] = page.Label
-	}
+	g.Labels = slicex.Map(pages, func(page TabPage) string { return page.Label })
 	g.Active, g.Caption = 0, ""
 	g.contentFocused = false
 	if len(pages) > 0 {

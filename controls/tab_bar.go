@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -56,10 +57,7 @@ func (t *TabBar) Bounds() core.Rect { return t.rect }
 // Segments returns each drawn tab's extent (one TabSegment per tab, its padded
 // label), in Labels order; tabs that don't fit are left off the end.
 func (t *TabBar) Segments() [][]core.TabSegment {
-	widths := make([][]int, len(t.Labels))
-	for i, label := range t.Labels {
-		widths[i] = []int{core.TabLabelWidth(label)}
-	}
+	widths := slicex.Map(t.Labels, func(label string) []int { return []int{core.TabLabelWidth(label)} })
 	return core.TabStripSegments(t.rect.X+t.Inset, widths, t.rect.Right())
 }
 

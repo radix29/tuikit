@@ -2,6 +2,7 @@ package charts
 
 import (
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/theme"
 )
@@ -19,11 +20,9 @@ type LegendItem struct {
 // LegendItems builds entries from the series a chart drew, in order, so square
 // colours match plotted colours by construction.
 func LegendItems(series []Series) []LegendItem {
-	out := make([]LegendItem, 0, len(series))
-	for _, s := range series {
-		out = append(out, LegendItem{Label: s.Label, Short: s.Short, Color: s.Color})
-	}
-	return out
+	return slicex.Map(series, func(s Series) LegendItem {
+		return LegendItem{Label: s.Label, Short: s.Short, Color: s.Color}
+	})
 }
 
 // BarLegendItems builds entries from the bars a chart drew, in order — the
@@ -31,11 +30,9 @@ func LegendItems(series []Series) []LegendItem {
 // colours. A stacked bar's Parts are not named per bar, so a chart of them
 // takes a host-built legend instead.
 func BarLegendItems(bars []Bar) []LegendItem {
-	out := make([]LegendItem, 0, len(bars))
-	for _, b := range bars {
-		out = append(out, LegendItem{Label: b.Label, Short: b.Short, Color: b.Color})
-	}
-	return out
+	return slicex.Map(bars, func(b Bar) LegendItem {
+		return LegendItem{Label: b.Label, Short: b.Short, Color: b.Color}
+	})
 }
 
 // DrawLegend renders items into r, wrapping across r's rows.
@@ -101,9 +98,5 @@ func legendWidth(labels []string) int {
 
 func truncateAll(labels []string, maxW int) []string {
 	maxW = max(maxW, 1)
-	out := make([]string, len(labels))
-	for i, l := range labels {
-		out[i] = core.Truncate(l, maxW)
-	}
-	return out
+	return slicex.Map(labels, func(l string) string { return core.Truncate(l, maxW) })
 }

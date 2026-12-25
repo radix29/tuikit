@@ -4,6 +4,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/controls"
 	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/dialogs"
@@ -451,12 +452,7 @@ func (p *PropertySheet) buttons() []sheetButton {
 
 // buttonLabels is the text of buttons(), for drawing and hit-testing.
 func (p *PropertySheet) buttonLabels() []string {
-	btns := p.buttons()
-	labels := make([]string, len(btns))
-	for i, b := range btns {
-		labels[i] = b.label()
-	}
-	return labels
+	return slicex.Map(p.buttons(), sheetButton.label)
 }
 
 // SetPageError reports a failed load, under the same seq/visibility
