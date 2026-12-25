@@ -135,7 +135,9 @@ func (d *FindReplaceDialog) show(target *editor.Editor, replace bool) {
 
 	// Seed from a single-line selection, as every other editor's Find does. A
 	// multi-line selection is left alone: that is what "in selection only" is for.
-	if d.target.HasSelection() {
+	// So is any selection when Replace opens with that option ticked: it is the
+	// scope, and seeding from it overwrote the search term already typed.
+	if scoped := replace && d.cbSel.Checked(); !scoped && d.target.HasSelection() {
 		if sel := d.target.SelectionText(); sel != "" && !strings.Contains(sel, "\n") {
 			d.fFind.SetValue(sel)
 		}

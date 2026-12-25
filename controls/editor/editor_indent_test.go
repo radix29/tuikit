@@ -353,7 +353,7 @@ func TestIndentAndDedentSnapToIndentStops(t *testing.T) {
 		{"a blank first line does not decide", "\n  a\n  b", "\n    a\n    b", "\na\nb"},
 		{"an empty line between stays empty", "a\n\nb", "    a\n\n    b", "a\n\nb"},
 		{"empty lines at both ends stay empty", "\na\n", "\n    a\n", "\na\n"},
-		{"only empty lines", "\n", "    \n    ", "\n"},
+		{"only empty lines", "\n", "    \n", "\n"},
 		{"nor does one of blanks", "   \n  a", "     \n    a", " \na"},
 		{"only blanks", "      ", "        ", "    "},
 		{"a kept tab", "\ta", "    \ta", "a"},

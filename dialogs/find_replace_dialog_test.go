@@ -51,6 +51,31 @@ func TestFindDialogSeedsFromSingleLineSelection(t *testing.T) {
 	}
 }
 
+// With "In selection only" ticked the selection is the scope, not a search term,
+// also when it lies inside one line. Find has no such option and still seeds.
+func TestReplaceInSelectionOnlyKeepsTheTypedTerm(t *testing.T) {
+	d, e := newFindTest(t, "a b a, a")
+	d.fFind.SetValue("a")
+	d.fReplace.SetValue("x")
+	d.cbSel.SetChecked(true)
+	e.SelectRange(0, 0, 0, 5) // "a b a"
+
+	d.ShowReplace(e)
+	if got := d.fFind.Value(); got != "a" {
+		t.Fatalf("Replace put %q in Find what, want the typed %q", got, "a")
+	}
+	d.doReplaceAll()
+	if got, want := e.Text(), "x b x, a"; got != want {
+		t.Errorf("Replace All left %q, want %q", got, want)
+	}
+
+	e.SelectRange(0, 2, 0, 3)
+	d.ShowFind(e)
+	if got := d.fFind.Value(); got != "b" {
+		t.Errorf("Find seeded %q, want the selected %q", got, "b")
+	}
+}
+
 func TestFindDialogEnterFindsFromAField(t *testing.T) {
 	d, e := newFindTest(t, "a bb a bb a")
 	d.ShowFind(e)
@@ -208,7 +233,6 @@ func TestReplaceReopenedOnANewSelectionRescopes(t *testing.T) {
 
 	e.SelectRange(1, 0, 1, 7)
 	d.ShowReplace(e)
-	d.fFind.SetValue("foo") // ShowReplace seeded it from the selection
 	d.doReplaceAll()
 	if got, want := e.Text(), "foo foo\nZ end"; got != want {
 		t.Fatalf("text = %q, want %q (status %q)", got, want, d.status)
@@ -217,11 +241,9 @@ func TestReplaceReopenedOnANewSelectionRescopes(t *testing.T) {
 	// Reopened on the current match (F3 left it selected), the search carries on.
 	e.SelectRange(0, 0, 0, 7)
 	d.ShowReplace(e)
-	d.fFind.SetValue("foo")
 	d.doFind(1)
 	d.Hide()
 	d.ShowReplace(e)
-	d.fFind.SetValue("foo")
 	if d.rescope {
 		t.Fatal("reopening on the current match asked for a fresh scope")
 	}
