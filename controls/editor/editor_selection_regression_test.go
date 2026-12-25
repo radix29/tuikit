@@ -61,6 +61,36 @@ func TestToggleLineCommentsCaretStaysOnItsText(t *testing.T) {
 	}
 }
 
+// Blank lines neither count towards whether a selection is already commented nor
+// get a prefix: one between two commented lines had Ctrl+/ comment them again. A
+// selection of nothing but blank lines is commented all the same.
+func TestToggleLineCommentsIgnoresBlankLines(t *testing.T) {
+	for _, tc := range []struct{ name, text, once, twice string }{
+		{"commented", "-- a\n\n-- b", "a\n\nb", "-- a\n\n-- b"},
+		{"uncommented", "a\n\nb", "-- a\n\n-- b", "a\n\nb"},
+		{"whitespace only", "-- a\n   \n-- b", "a\n   \nb", "-- a\n   \n-- b"},
+		{"mixed", "-- a\n\nb", "-- -- a\n\n-- b", "-- a\n\nb"},
+		{"blank first and last", "\n-- a\n", "\na\n", "\n-- a\n"},
+		{"one blank line", "", "-- ", ""},
+		{"all blank", "\n  ", "-- \n  -- ", "\n  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor(tc.text)
+			e.SetLineComment("--")
+			e.SelectAll()
+			e.ToggleLineComments()
+			if got := e.Text(); got != tc.once {
+				t.Errorf("toggled once = %q, want %q", got, tc.once)
+			}
+			e.SelectAll()
+			e.ToggleLineComments()
+			if got := e.Text(); got != tc.twice {
+				t.Errorf("toggled twice = %q, want %q", got, tc.twice)
+			}
+		})
+	}
+}
+
 // A selected line whose end is scrolled off to the left shows no selected cell:
 // its line break was drawn at the left edge of the view.
 func TestScrolledPastLineEndDrawsNoSelectedCell(t *testing.T) {

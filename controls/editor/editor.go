@@ -335,7 +335,8 @@ func (e *Editor) wrapWidth() int {
 // Move Line (Ctrl+Shift+Up/Down) stay logical. A Highlighter applies too:
 // drawWrapped fetches runs per logical line and resolves columns through styleAt.
 //
-// Switching mode resets state the modes disagree about: selBlock assumes fixed
+// Switching mode keeps an ordinary selection, whose ends are document positions,
+// and resets state the modes disagree about: a block selection assumes fixed
 // rune columns (and only a fresh press would clear one left set, reading the
 // wrapped rows as a rectangle until then), scrollCol applies only outside wrap mode, and scrollRow indexes visual
 // rows in wrap mode, logical lines outside it. Setting the current mode is a
@@ -346,7 +347,9 @@ func (e *Editor) SetWrapMode(v bool) {
 	if v == e.wrapMode {
 		return
 	}
-	e.selecting, e.selBlock = false, false
+	if e.selBlock || !e.HasSelection() {
+		e.ClearSelection()
+	}
 	e.gesture.Release()
 	e.scrollRow, e.scrollCol = 0, 0
 	e.wrapMode = v

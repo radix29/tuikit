@@ -1958,7 +1958,7 @@ func TestEditorLineCommentPrefix(t *testing.T) {
 		if !e.HandleKey(tuikittest.Rune('/', tcell.ModCtrl)) {
 			t.Fatalf("%q: Ctrl+/ was not claimed", prefix)
 		}
-		want := "  " + prefix + " x\n" + prefix + " \n  " + prefix + " y"
+		want := "  " + prefix + " x\n\n  " + prefix + " y"
 		if got := e.Text(); got != want {
 			t.Fatalf("%q: comment = %q, want %q", prefix, got, want)
 		}

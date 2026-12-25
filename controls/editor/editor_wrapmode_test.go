@@ -39,6 +39,34 @@ func TestSetWrapModeClearsBlockSelection(t *testing.T) {
 	}
 }
 
+// An ordinary selection is a pair of document positions, which wrapping does not
+// move: toggling Word Wrap on and off again keeps it, whichever way it was made.
+func TestSetWrapModeKeepsStreamSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		ar, ac, cr, cc int
+	}{
+		{"forwards", 0, 2, 1, 12},
+		{"backwards", 1, 12, 0, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor("one two three\nfour five six\nseven")
+			e.SetGutterVisible(false)
+			e.SetBounds(0, 0, 9, 6)
+			e.SelectRange(tc.ar, tc.ac, tc.cr, tc.cc)
+			for _, wrap := range []bool{true, false} {
+				e.SetWrapMode(wrap)
+				if got, want := e.SelectedText(), "e two three\nfour five si"; got != want {
+					t.Fatalf("wrap %v: SelectedText() = %q, want %q", wrap, got, want)
+				}
+				if e.cursorRow != tc.cr || e.cursorCol != tc.cc {
+					t.Fatalf("wrap %v: cursor = (%d,%d), want (%d,%d)", wrap, e.cursorRow, e.cursorCol, tc.cr, tc.cc)
+				}
+			}
+		})
+	}
+}
+
 // Switching mode reinterprets scrollRow (visual rows vs. logical lines) and
 // invalidates scrollCol, so both are reset rather than carried across.
 func TestSetWrapModeResetsScrollState(t *testing.T) {

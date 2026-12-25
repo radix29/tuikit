@@ -456,9 +456,9 @@ func uncommentLine(line, prefix []rune) []rune {
 
 // ToggleLineComments comments or uncomments the current line (or every line
 // spanned by the selection): uncomments only if every affected line is already
-// commented, else comments every affected line (a blank line counts as "not
-// commented", so it gets the prefix too). The prefix is SetLineComment's; with
-// none set this does nothing. An active selection is preserved and takes in a
+// commented, else comments every affected line. Blank lines are left out of both,
+// unless there is nothing else: a blank line between two commented ones had them
+// commented twice. The prefix is SetLineComment's; with none set this does nothing. An active selection is preserved and takes in a
 // prefix inserted at its edge: shifted past it, whole selected lines lost the
 // first line's prefix, and a host running the selection ran that line although
 // it was commented out. A caret with nothing selected stays on its character.
@@ -471,18 +471,27 @@ func (e *Editor) ToggleLineComments() {
 		return
 	}
 	sr, er := e.affectedLineRange()
-	allCommented := true
+	allBlank, allCommented := true, true
 	for r := sr; r <= er; r++ {
-		if !isCommentedLine(e.doc.Line(r), prefix) {
+		line := e.doc.Line(r)
+		if leadingSpace(line) == len(line) {
+			continue
+		}
+		allBlank = false
+		if !isCommentedLine(line, prefix) {
 			allCommented = false
 			break
 		}
 	}
+	allCommented = allCommented && !allBlank
 	e.pushUndoSpan(sr, er+1)
 	hadSelection := e.HasSelection()
 	for r := sr; r <= er; r++ {
 		line := e.doc.Line(r)
 		at := leadingSpace(line)
+		if at == len(line) && !allBlank {
+			continue
+		}
 		nl := commentLine(line, prefix)
 		if allCommented {
 			nl = uncommentLine(line, prefix)
