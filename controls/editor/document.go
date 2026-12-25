@@ -28,8 +28,9 @@ type Document struct {
 	lines   [][]rune
 	version uint64
 
-	// tabs is how many columns a tab in the text is drawn as: the editor's indent
-	// width. Changed through setTabWidth, as every cached width depends on it.
+	// tabs is how many columns a tab (the editor's indent width) and a marked
+	// invisible in the text are drawn as. Changed through setTabWidth and
+	// setMarkInvisibles, as every cached width depends on it.
 	tabs tabCols
 
 	// maxWidth caches the widest line's display width, which drives the horizontal
@@ -70,8 +71,7 @@ type Document struct {
 }
 
 // spliceLogLen bounds how far behind a cache can fall and still catch up
-// through changedSince rather than rebuilding. A paste is one mutation per
-// rune, so it outruns this and rebuilds once.
+// through changedSince rather than rebuilding.
 const spliceLogLen = 64
 
 // splice describes one mutation: lines [row, row+old) of the previous buffer
@@ -84,7 +84,7 @@ type splice struct{ row, old, new int }
 // invariant Editor relies on (len(lines) >= 1, so lines[cursorRow] is always
 // indexable after clampCursor).
 func newDocument() *Document {
-	return new(Document{lines: [][]rune{{}}, tabs: tabCols(defaultIndentWidth)})
+	return new(Document{lines: [][]rune{{}}, tabs: tabCols{tab: defaultIndentWidth}})
 }
 
 // Len returns the number of logical lines.
@@ -155,11 +155,23 @@ func (d *Document) setLines(lines [][]rune) {
 // what was measured or wrapped at the old width is not, so a change counts as a
 // mutation where the text holds a tab.
 func (d *Document) setTabWidth(n int) {
-	if d.tabs == tabCols(n) {
+	if d.tabs.tab == n {
 		return
 	}
-	d.tabs = tabCols(n)
+	d.tabs.tab = n
 	if slices.ContainsFunc(d.lines, func(l []rune) bool { return slices.Contains(l, '\t') }) {
+		d.touch(0)
+	}
+}
+
+// setMarkInvisibles sets whether zero-width invisibles take a column. A change
+// counts as a mutation where the text holds one, as for setTabWidth.
+func (d *Document) setMarkInvisibles(v bool) {
+	if d.tabs.marks == v {
+		return
+	}
+	d.tabs.marks = v
+	if slices.ContainsFunc(d.lines, func(l []rune) bool { return slices.ContainsFunc(l, isZeroWidthInvisible) }) {
 		d.touch(0)
 	}
 }

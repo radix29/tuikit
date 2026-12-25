@@ -61,7 +61,7 @@ examples/*       → whatever they demonstrate; nothing imports them
 - No language lives here: a host's language plugs into `Editor` hooks
   (`LineStateAt`, `SetIndentRule`, `SetWordStart`, `SetCompletionTrigger`,
   `SetLineComment`, `SetPairFinder`, `SetUnderliner`,
-  `SetTabExpansion`).
+  `SetTabExpansion`, `SetMarkInvisibles`).
 
 ## Design principles
 

@@ -215,7 +215,7 @@ func TestWrapHangsSpaceAfterFullRow(t *testing.T) {
 	} {
 		line := []rune(tc.line)
 		got := ""
-		for i, s := range wrapSegments(nil, line, 4, 4) {
+		for i, s := range wrapSegments(nil, line, 4, tabCols{tab: 4}) {
 			if i > 0 {
 				got += "|"
 			}

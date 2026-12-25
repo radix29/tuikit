@@ -34,7 +34,7 @@ const (
 // every kind of rune.
 const monkeyText = "select a, b\n\tfrom t -- 注释\n\nwhere x = 'é' and y = '👍🏽'\n  é end  "
 
-var monkeyRunes = []rune{'a', 'Z', ' ', '\t', '-', '/', '\'', '注', '漢', 'e', '́', '👍', 'é', '❤', '\uFE0F', '🇩', '🇪'}
+var monkeyRunes = []rune{'a', 'Z', ' ', '\t', '-', '/', '\'', '注', '漢', 'e', '́', '👍', 'é', '❤', '\uFE0F', '🇩', '🇪', '\u200B', '\u00A0'}
 
 var monkeyKeys = []tcell.Key{
 	tcell.KeyUp, tcell.KeyDown, tcell.KeyLeft, tcell.KeyRight,
@@ -382,7 +382,7 @@ func checkBlockRectangular(e *Editor) error {
 		w := e.doc.tabs.runesWidth(line)
 		sx, ex := e.doc.tabs.columnOfRune(line, lo), e.doc.tabs.columnOfRune(line, hi)
 		// How far past an edge a straddling cluster reaches: a wide glyph, or a tab.
-		over := max(1, int(e.doc.tabs)-1)
+		over := max(1, e.doc.tabs.tab-1)
 		if hiX == loX { // a zero-width caret: empty on every row, at its column or a straddling glyph's start
 			if lo != hi || sx > min(loX, w) || sx < min(loX, w)-over {
 				return fmt.Errorf("zero-width block row %d %q covers columns [%d,%d), caret is at %d", row, string(line), sx, ex, loX)
@@ -422,6 +422,7 @@ func runEditorMonkey(t *testing.T, seed uint64) {
 	if seed%2 == 1 {
 		m.e.SetTabExpansion(quotedSpans)
 	}
+	m.e.SetMarkInvisibles(seed%4 >= 2)
 	m.e.SetText(monkeyText)
 	m.e.SetLineComment("--")
 	m.e.SetBounds(0, 0, 30, 10)

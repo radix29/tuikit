@@ -1328,7 +1328,8 @@ tuikit/
 │               editor_underline.go (SetUnderliner: spans the host questions);
 │               editor_tabs.go (SetTabExpansion: tabs in code become spaces,
 │               tabs in the spans the host calls data stay; the width helpers
-│               all document text is measured with)
+│               all document text is measured with, marked invisibles
+│               (SetMarkInvisibles) included)
 ├── charts/     Terminal charts from generic series data
 │             — chart_canvas.go (ChartCanvas: typed render cache, viewport,
 │               hit replacement, scrollbars/input and ordered readout callback),

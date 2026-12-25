@@ -384,6 +384,14 @@ func (e *Editor) SetCurrentLineHighlight(v bool) { e.lineHighlight = v }
 // CurrentLineHighlight reports whether SetCurrentLineHighlight is in force.
 func (e *Editor) CurrentLineHighlight() bool { return e.lineHighlight }
 
+// SetMarkInvisibles draws the characters that can't be told from a space or from
+// nothing (no-break space, zero-width space, byte order mark) as a one-column dot
+// in theme.StyleEditorInvisible, wherever they are, so that the caret visibly
+// steps over them. A selection, match or paired token keeps its own colours, with
+// the dot in them. The text is unchanged. Off by default: in a view of data they
+// are not a mistake.
+func (e *Editor) SetMarkInvisibles(v bool) { e.doc.setMarkInvisibles(v) }
+
 // SetBounds positions the editor. The same rect again changes nothing; a new
 // one keeps the scroll inside the content and never moves the cursor or the
 // selection. Wrapped, scrollRow counts visual rows, whose number changes with
@@ -526,7 +534,7 @@ func (e *Editor) SetLineBuffer(b *LineBuffer) {
 		if e.dataSpans == nil && b.tabs == e.doc.tabs {
 			e.doc.setMeasuredLines(b.lines, b.lineW, b.maxW)
 		} else {
-			e.doc.setLines(b.lines) // measured with other tabs
+			e.doc.setLines(b.lines) // measured with other tabs or without marks
 		}
 	}
 	e.resetForNewText()

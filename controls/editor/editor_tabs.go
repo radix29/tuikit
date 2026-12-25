@@ -145,17 +145,47 @@ func (e *Editor) expandInsertedAt(row, col, endRow, endCol int) int {
 	return span[0].endCol
 }
 
-// tabCols is how many columns a tab in the text takes. Its methods are core's
-// rune-index <-> column conversions for text that may hold tabs, which core
-// measures as no columns at all. A tab never joins a grapheme cluster, so each
-// works tab by tab, with core measuring what lies between. Everything in this
-// package that measures document text goes through them.
-type tabCols int
+// tabCols is how many columns the characters core measures as none take: a tab,
+// and under marks (SetMarkInvisibles) a zero-width invisible, drawn as a mark.
+// Its methods are core's rune-index <-> column conversions for text that may hold
+// them. None of them ever joins a grapheme cluster, so each method works from one
+// to the next, with core measuring what lies between. Everything in this package
+// that measures document text goes through them.
+type tabCols struct {
+	tab   int
+	marks bool
+}
+
+// isInvisible reports whether SetMarkInvisibles marks r.
+func isInvisible(r rune) bool { return r == '\u00A0' || isZeroWidthInvisible(r) }
+
+// isZeroWidthInvisible reports whether r is an invisible that core gives no
+// column. The no-break space has one already.
+func isZeroWidthInvisible(r rune) bool { return r == '\u200B' || r == '\uFEFF' }
+
+// own reports whether r is measured here rather than by core.
+func (t tabCols) own(r rune) bool { return r == '\t' || t.marks && isZeroWidthInvisible(r) }
+
+// ownWidth is the columns r takes, for an r that own reports.
+func (t tabCols) ownWidth(r rune) int {
+	if r == '\t' {
+		return t.tab
+	}
+	return 1
+}
+
+// nextOwn is the index of line's first rune that own reports, or -1.
+func (t tabCols) nextOwn(line []rune) int {
+	if !t.marks {
+		return slices.Index(line, '\t')
+	}
+	return slices.IndexFunc(line, t.own)
+}
 
 // graphemeAt is core.GraphemeAt.
 func (t tabCols) graphemeAt(line []rune, i int) (end, width int) {
-	if i >= 0 && i < len(line) && line[i] == '\t' {
-		return i + 1, int(t)
+	if i >= 0 && i < len(line) && t.own(line[i]) {
+		return i + 1, t.ownWidth(line[i])
 	}
 	return core.GraphemeAt(line, i)
 }
@@ -164,11 +194,11 @@ func (t tabCols) graphemeAt(line []rune, i int) (end, width int) {
 func (t tabCols) runesWidth(line []rune) int {
 	w := 0
 	for {
-		i := slices.Index(line, '\t')
+		i := t.nextOwn(line)
 		if i < 0 {
 			return w + core.RunesWidth(line)
 		}
-		w += core.RunesWidth(line[:i]) + int(t)
+		w += core.RunesWidth(line[:i]) + t.ownWidth(line[i])
 		line = line[i+1:]
 	}
 }
@@ -177,11 +207,11 @@ func (t tabCols) runesWidth(line []rune) int {
 func (t tabCols) columnOfRune(line []rune, idx int) int {
 	col := 0
 	for {
-		i := slices.Index(line[:min(max(idx, 0), len(line))], '\t')
+		i := t.nextOwn(line[:min(max(idx, 0), len(line))])
 		if i < 0 {
 			return col + core.ColumnOfRune(line, idx)
 		}
-		col += core.RunesWidth(line[:i]) + int(t)
+		col += core.RunesWidth(line[:i]) + t.ownWidth(line[i])
 		line, idx = line[i+1:], idx-i-1
 	}
 }
@@ -194,14 +224,14 @@ func (t tabCols) runeIndexAtColumn(line []rune, col int) int {
 
 // clusterAtColumn is core.ClusterAtColumn.
 func (t tabCols) clusterAtColumn(line []rune, col int) (idx, start int) {
-	// core counts a tab as nothing, so it answers at or past the right place: with
-	// no tab up to there it is the right place, found without reading the rest of
+	// core counts them as nothing, so it answers at or past the right place: with
+	// none up to there it is the right place, found without reading the rest of
 	// a long line on every row drawn.
-	if j, c := core.ClusterAtColumn(line, col); !slices.Contains(line[:min(j+1, len(line))], '\t') {
+	if j, c := core.ClusterAtColumn(line, col); t.nextOwn(line[:min(j+1, len(line))]) < 0 {
 		return j, c
 	}
 	for {
-		i := slices.Index(line, '\t')
+		i := t.nextOwn(line)
 		if i < 0 {
 			j, c := core.ClusterAtColumn(line, col-start)
 			return idx + j, start + c
@@ -211,10 +241,11 @@ func (t tabCols) clusterAtColumn(line []rune, col int) (idx, start int) {
 			j, c := core.ClusterAtColumn(line[:i], col-start)
 			return idx + j, start + c
 		}
-		if col < start+w+int(t) {
+		own := t.ownWidth(line[i])
+		if col < start+w+own {
 			return idx + i, start + w
 		}
-		idx, start = idx+i+1, start+w+int(t)
+		idx, start = idx+i+1, start+w+own
 		line = line[i+1:]
 	}
 }
