@@ -8,13 +8,15 @@ import (
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
+	"github.com/radix29/tuikit/core"
 	"github.com/radix29/tuikit/tuikittest"
 )
 
 // The editor stress test drives one Editor through a seeded random sequence of
 // keys, mouse events, resizes and public actions, checking after every step
 // that Draw and DrawOverlay survive and the cursor (and any selection) is
-// inside the document, and at the end that undoing everything restores the
+// inside the document, that a vertical key or a click leaves the caret between
+// clusters, and at the end that undoing everything restores the
 // text it started with. It found the stale selection Undo()/Redo() left behind
 // (a panic on the next key, reachable from gossms's Edit menu); unit tests
 // written per feature never combine an API action with a key-made selection.
@@ -32,7 +34,7 @@ const (
 // every kind of rune.
 const monkeyText = "select a, b\n\tfrom t -- 注释\n\nwhere x = 'é' and y = '👍🏽'\n  é end  "
 
-var monkeyRunes = []rune{'a', 'Z', ' ', '\t', '-', '/', '\'', '注', '漢', 'e', '́', '👍', 'é'}
+var monkeyRunes = []rune{'a', 'Z', ' ', '\t', '-', '/', '\'', '注', '漢', 'e', '́', '👍', 'é', '❤', '\uFE0F', '🇩', '🇪'}
 
 var monkeyKeys = []tcell.Key{
 	tcell.KeyUp, tcell.KeyDown, tcell.KeyLeft, tcell.KeyRight,
@@ -86,6 +88,10 @@ type editorMonkey struct {
 	// scope is the InSelection scope's text as of the last check, nil when none
 	// is active.
 	scope *scopeText
+	// placed is set by a step that puts the caret at a screen position (a
+	// vertical key, a plain press), which must be a cluster boundary. Others may
+	// not: SelectRange and a search match take any rune index.
+	placed bool
 }
 
 // scopeText splits the document at an InSelection scope's bounds.
@@ -131,12 +137,21 @@ func scopeSplit(e *Editor) (*scopeText, error) {
 func (m *editorMonkey) step() string {
 	r, e := m.r, m.e
 	b := e.Bounds()
+	row, col, ver := e.cursorRow, e.cursorCol, e.doc.Version()
+	place := func() {
+		m.placed = (e.cursorRow != row || e.cursorCol != col) && e.doc.Version() == ver
+	}
+	m.placed = false
 	switch n := r.IntN(100); {
 	case n < 35:
 		k := monkeyKeys[r.IntN(len(monkeyKeys))]
 		mod := monkeyMods[r.IntN(len(monkeyMods))]
 		ev := tuikittest.Key(k, mod)
 		e.HandleKey(ev)
+		switch k {
+		case tcell.KeyUp, tcell.KeyDown, tcell.KeyPgUp, tcell.KeyPgDn:
+			place()
+		}
 		return "key " + ev.Name()
 	case n < 55:
 		c := monkeyRunes[r.IntN(len(monkeyRunes))]
@@ -158,6 +173,9 @@ func (m *editorMonkey) step() string {
 			mod = monkeyMods[r.IntN(len(monkeyMods))]
 		}
 		e.HandleMouse(tuikittest.Mouse(x, y, btn, mod))
+		if btn == tcell.Button1 && !e.HasSelection() {
+			place()
+		}
 		return fmt.Sprintf("mouse %d,%d btn %v mod %v", x, y, btn, mod)
 	case n < 74:
 		w, h := r.IntN(30), r.IntN(10)
@@ -304,6 +322,9 @@ func (m *editorMonkey) check() error {
 	if l := len(e.doc.Line(e.cursorRow)); e.cursorCol < 0 || e.cursorCol > l {
 		return fmt.Errorf("cursor col %d outside [0,%d] on row %d", e.cursorCol, l, e.cursorRow)
 	}
+	if line := e.doc.Line(e.cursorRow); m.placed && !onClusterBoundary(line, e.cursorCol) {
+		return fmt.Errorf("caret at col %d is inside a cluster of row %d %q", e.cursorCol, e.cursorRow, string(line))
+	}
 	if e.selecting {
 		if e.selAnchorRow < 0 || e.selAnchorRow >= n {
 			return fmt.Errorf("selection anchor row %d outside [0,%d)", e.selAnchorRow, n)
@@ -320,6 +341,16 @@ func (m *editorMonkey) check() error {
 		}
 	}
 	return nil
+}
+
+// onClusterBoundary reports whether col is the start of a grapheme cluster of
+// line, or its end.
+func onClusterBoundary(line []rune, col int) bool {
+	i := 0
+	for i < col {
+		i = core.NextGrapheme(line, i)
+	}
+	return i == col
 }
 
 // checkBlockRectangular reports a block selection whose rows don't cover the

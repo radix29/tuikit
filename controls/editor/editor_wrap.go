@@ -227,7 +227,7 @@ func (e *Editor) moveVisualRows(delta int) {
 	}
 	t := vls[ti]
 	tl := e.doc.Line(t.row)
-	col := clampToVisualRow(vls, ti, t.start+e.doc.tabs.runeIndexAtColumn(tl[t.start:t.end], x))
+	col := clampToVisualRow(vls, ti, tl, t.start+e.doc.tabs.runeIndexAtColumn(tl[t.start:t.end], x))
 	e.cursorRow, e.cursorCol = t.row, col
 	e.wrapGoal = wrapGoal{row: t.row, col: col, x: x, version: e.doc.Version(), set: true}
 }
@@ -235,7 +235,7 @@ func (e *Editor) moveVisualRows(delta int) {
 // wrappedPosAt maps screen (mx, my) to the document position under it in wrap
 // mode, where my picks a visual row of vls rather than a logical line. Shared by
 // HandleMouse's press, dragText and SetCursorFromScreen. A click past the end of a non-final
-// row stops one short of it, as moveVisualRows does, or the caret would show on
+// row stops one cluster short of it, as moveVisualRows does, or the caret would show on
 // the row below the click.
 func (e *Editor) wrappedPosAt(vls []visualLine, mx, my, contentX int) (row, col int) {
 	vi := core.Clamp(e.scrollRow+(my-e.rect.Y), 0, len(vls)-1)
@@ -244,16 +244,20 @@ func (e *Editor) wrappedPosAt(vls []visualLine, mx, my, contentX int) (row, col 
 	// rune index stops a wide character earlier in the segment misplacing the caret.
 	line := e.doc.Line(vl.row)
 	col = vl.start + e.doc.tabs.runeIndexAtColumn(line[vl.start:vl.end], max(0, mx-contentX))
-	return vl.row, clampToVisualRow(vls, vi, col)
+	return vl.row, clampToVisualRow(vls, vi, line, col)
 }
 
-// clampToVisualRow limits col to a caret position visualIndexForCursor places on
-// vls[i]: at most end on a logical line's last row, end-1 on any other, since end
-// there belongs to the next row.
-func clampToVisualRow(vls []visualLine, i, col int) int {
+// clampToVisualRow limits col, on vls[i]'s logical line, to a caret position
+// visualIndexForCursor places on vls[i]: at most end on the line's last row, the
+// start of the row's last cluster on any other, since end there belongs to the
+// next row. The cluster's start, not end-1: that lies inside a flag or "❤️", and
+// typing there split it.
+func clampToVisualRow(vls []visualLine, i int, line []rune, col int) int {
 	vl := vls[i]
-	if i < len(vls)-1 && vls[i+1].row == vl.row {
-		return min(col, max(vl.start, vl.end-1))
+	if col >= vl.end && i < len(vls)-1 && vls[i+1].row == vl.row {
+		// The row alone: rows break between clusters, and PrevGrapheme may walk back
+		// to the start of what it is given.
+		return vl.start + core.PrevGrapheme(line[vl.start:vl.end], vl.end-vl.start)
 	}
 	return min(col, vl.end)
 }

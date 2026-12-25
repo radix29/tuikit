@@ -1077,7 +1077,8 @@ and TabGroup's separate discard flag, without a new host or dependency edge.
 - **Auto-indent lives in the `KeyEnter` branch of `editor_input.go`, never in
   `insertNewline`** — `Paste` calls `insertNewline` per line, so indenting
   there staircases a paste. The branch reads `blockEditing()` *before*
-  `deleteSelection`, and the spaces go under the Enter's own undo step. The
+  `deleteSelection`, and the indent goes under the Enter's own undo step. It
+  copies the line's leading whitespace as is, tabs included. The
   host's `SetIndentRule` decides the extra level from the text left of the
   cursor.
 - **`SetText` normalizes** (tabs, CRLF, invalid UTF-8 → U+FFFD): a host

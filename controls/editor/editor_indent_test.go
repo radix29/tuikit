@@ -62,6 +62,37 @@ func TestAutoIndentLeavesUnindentedLineAlone(t *testing.T) {
 	}
 }
 
+// TestAutoIndentCopiesKeptTabs: an editor that keeps tabs gets the line's own
+// leading whitespace back, not one space per tab. The indent rule's levels are
+// spaces after it, and one Ctrl+Z undoes the lot.
+func TestAutoIndentCopiesKeptTabs(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		col        int
+		levels     int
+		want       string
+	}{
+		{"tabs", "\t\tfoo", 5, 0, "\t\tfoo\n\t\t"},
+		{"mixed", "\t  \tfoo", 7, 0, "\t  \tfoo\n\t  \t"},
+		{"split", "\tfoo bar", 5, 0, "\tfoo \n\tbar"},
+		{"inside the indent", "\t\tfoo", 1, 0, "\t\n\t\tfoo"},
+		{"extra level", "\tfoo", 4, 1, "\tfoo\n\t    "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor(tc.text)
+			e.SetIndentRule(func(string) int { return tc.levels })
+			pressEnter(e, 0, tc.col)
+			if got := e.Text(); got != tc.want {
+				t.Fatalf("Text() = %q, want %q", got, tc.want)
+			}
+			e.HandleKey(tuikittest.Key(tcell.KeyCtrlZ, tcell.ModNone))
+			if got := e.Text(); got != tc.text {
+				t.Fatalf("after Ctrl+Z: Text() = %q, want %q", got, tc.text)
+			}
+		})
+	}
+}
+
 func TestAutoIndentAfterDeletingSelection(t *testing.T) {
 	e := newTestEditor("    one\n    two")
 	// Select from row 0 col 7 through row 1 col 7, then Enter.

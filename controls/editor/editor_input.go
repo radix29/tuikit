@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"strings"
 	"time"
 
 	"github.com/gdamore/tcell/v3"
@@ -389,15 +390,15 @@ func (e *Editor) keyEnter(k keyCtx) keyOutcome {
 	// and blockPaste drive insertNewline once per pasted line, so indenting there
 	// would re-indent each line on top of the indentation it carries (paste
 	// becomes a staircase). Block editing keeps its plain split. The indent is
-	// measured before the split, and the spaces go in under the pushUndoLocal
-	// above, so one Ctrl+Z undoes the whole Enter.
-	indent := 0
+	// read before the split, and goes in under the pushUndoLocal above, so one
+	// Ctrl+Z undoes the whole Enter.
+	var indent string
 	if !wasBlock {
-		indent = e.leadingIndentForNewLine() + e.smartIndentBonus()
+		indent = e.leadingIndentForNewLine() + strings.Repeat(" ", e.smartIndentBonus())
 	}
 	e.insertNewline()
-	for range indent {
-		e.insertRune(' ')
+	for _, r := range indent {
+		e.insertRune(r)
 	}
 	return keyActed
 }
