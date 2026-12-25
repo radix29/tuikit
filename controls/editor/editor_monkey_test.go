@@ -34,7 +34,7 @@ const (
 // every kind of rune.
 const monkeyText = "select a, b\n\tfrom t -- 注释\n\nwhere x = 'é' and y = '👍🏽'\n  é end  "
 
-var monkeyRunes = []rune{'a', 'Z', ' ', '\t', '-', '/', '\'', '注', '漢', 'e', '́', '👍', 'é', '❤', '\uFE0F', '🇩', '🇪', '\u200B', '\u00A0'}
+var monkeyRunes = []rune{'a', 'Z', ' ', '\t', '-', '/', '\'', '注', '漢', 'e', '́', '👍', 'é', '❤', '\uFE0F', '🇩', '🇪', '\u200B', '\u00A0', '\x00', '\u0085', '\u00AD', '\u200E', '\u202E', '\u2060', '\u2069', '\u202F'}
 
 var monkeyKeys = []tcell.Key{
 	tcell.KeyUp, tcell.KeyDown, tcell.KeyLeft, tcell.KeyRight,

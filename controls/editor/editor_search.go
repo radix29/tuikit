@@ -35,9 +35,11 @@ type SearchOptions struct {
 	// wraps within it, so the first Replace press finds a match Replace will
 	// replace rather than the next one after the selection. The scope follows
 	// edits that leave its first and last rows alone; one it cannot follow (an
-	// edit on either row, SetText) empties it, so nothing is found or replaced
-	// rather than text the user did not select. A plain Find that should cover
-	// the whole document leaves this unset.
+	// edit on either row, SetText) loses it. With no scope, lost or never there
+	// because nothing was selected, FindNext covers the whole document, and
+	// nothing is replaced rather than text the user did not select
+	// (HasSearchScope tells). A plain Find that should cover the whole document
+	// leaves this unset.
 	InSelection bool
 }
 
@@ -130,7 +132,7 @@ func (e *Editor) SetSearch(opts SearchOptions) error {
 // wholly above the scope moves it by the change in line count, one wholly below
 // it or strictly between its first and last rows changes nothing but the last
 // row's number, and anything else (an edit on the first or last row, which may
-// have moved the columns, or one changedSince can't describe) empties it. The
+// have moved the columns, or one changedSince can't describe) loses it. The
 // columns are never guessed: an uncertain scope replaces nothing. replaceMatches,
 // the one edit whose column effect is known, adjusts the scope itself.
 //
@@ -528,18 +530,34 @@ func (e *Editor) CurrentMatchPos() (line, col int, ok bool) {
 	return m.row + 1, m.startCol + 1, true
 }
 
+// findableMatches returns the matches Find steps through: only the scope's while
+// an InSelection search has one, so the search wraps within it, and otherwise all.
+// Applying matchInScope with the scope lost, as Replace must, made F3 report no
+// matches with every one still highlighted. The result may alias the cached list.
+func (e *Editor) findableMatches() []searchMatch {
+	matches := e.scanMatches()
+	if !e.search.selValid {
+		return matches
+	}
+	return slices.DeleteFunc(slices.Clone(matches), func(m searchMatch) bool { return !e.matchInScope(m) })
+}
+
+// HasSearchScope reports whether the active search still has the selection it
+// was scoped to (SearchOptions.InSelection). Without one, an InSelection search
+// finds in the whole document and replaces nothing.
+func (e *Editor) HasSearchScope() bool {
+	e.syncScope()
+	return e.search.selValid
+}
+
 // FindNext moves to the next match after the cursor (dir >= 0) or the last one
 // before it (dir < 0), selects it, and scrolls it into view, wrapping around the
-// document (around the scope, under InSelection); it reports whether any match
+// document (around the scope, under InSelection while there is one); it reports whether any match
 // was found. The search starts from the
 // cursor, not the previous match's index, so Find Next after clicking elsewhere
 // continues from where the user is looking.
 func (e *Editor) FindNext(dir int) bool {
-	matches := e.scanMatches()
-	if e.search.opts.InSelection {
-		// Only the scope's matches, so the search wraps within it.
-		matches = slices.DeleteFunc(slices.Clone(matches), func(m searchMatch) bool { return !e.matchInScope(m) })
-	}
+	matches := e.findableMatches()
 	if len(matches) == 0 {
 		e.search.found = false
 		return false
@@ -594,10 +612,7 @@ func (e *Editor) FindNext(dir int) bool {
 // occurrence. A match containing the caret wins over one ending at it, as
 // WordAtCursor prefers the word to the caret's right.
 func (e *Editor) FindAtCursor() bool {
-	matches := e.scanMatches()
-	if e.search.opts.InSelection {
-		matches = slices.DeleteFunc(slices.Clone(matches), func(m searchMatch) bool { return !e.matchInScope(m) })
-	}
+	matches := e.findableMatches()
 	row, col := e.cursorRow, e.cursorCol
 	if e.HasSelection() {
 		row, col, _, _ = e.selectionBounds()

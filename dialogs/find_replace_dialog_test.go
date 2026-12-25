@@ -227,6 +227,47 @@ func TestReplaceReopenedOnANewSelectionRescopes(t *testing.T) {
 	}
 }
 
+// Once an edit loses the "In selection only" scope, Find covers the whole
+// document but Replace refuses, and says so: stepping on to the next match would
+// look like a Replace that did nothing. A selection made since is a new scope,
+// even one covering exactly a match after an F3 made matches current again.
+func TestReplaceRefusesOnceTheScopeIsLost(t *testing.T) {
+	d, e := newFindTest(t, "foo foo\nfoo")
+	e.SelectRange(0, 0, 0, 7)
+	d.ShowReplace(e)
+	d.fFind.SetValue("foo")
+	d.fReplace.SetValue("Z")
+	d.cbSel.SetChecked(true)
+	d.doFind(1)
+	d.Hide()
+
+	e.SelectRange(0, 7, 0, 7)
+	e.Paste(";")
+	e.ClearSelection()
+	d.ShowReplace(e)
+	for range 2 {
+		d.doReplace()
+		if msg, isErr := d.Status(); msg != Strings.NoMatchesInSelection || !isErr {
+			t.Errorf("Replace: status = %q (err=%v), want %q", msg, isErr, Strings.NoMatchesInSelection)
+		}
+	}
+	d.doReplaceAll()
+	if got, want := e.Text(), "foo foo;\nfoo"; got != want {
+		t.Fatalf("text = %q, want %q unchanged", got, want)
+	}
+	d.Hide()
+
+	if !e.FindNext(1) { // the host's F3
+		t.Fatal("F3 found nothing with the scope lost")
+	}
+	e.SelectRange(1, 0, 1, 3)
+	d.ShowReplace(e)
+	d.doReplaceAll()
+	if got, want := e.Text(), "foo foo;\nZ"; got != want {
+		t.Fatalf("text = %q, want %q (status %q)", got, want, d.status)
+	}
+}
+
 func TestFindDialogReportsAnInvalidRegex(t *testing.T) {
 	d, e := newFindTest(t, "abc")
 	d.ShowFind(e)
@@ -449,5 +490,30 @@ func TestFindDialogStepsOffTheSelectedOccurrence(t *testing.T) {
 	d.pressButton(replaceBtnReplace)
 	if msg, _ := d.Status(); !strings.Contains(msg, "Match 3 of 3") {
 		t.Fatalf("status = %q after Replace on read-only text, want match 3", msg)
+	}
+}
+
+// Opening the dialog reads the selection to seed Find what. That is not a copy:
+// a column copied before it must still paste as a column.
+func TestFindDialogSeedingKeepsAColumnCopy(t *testing.T) {
+	d, e := newFindTest(t, "ab\ncd\nxy")
+	block := tcell.ModAlt | tcell.ModShift
+	e.HandleKey(tcell.NewEventKey(tcell.KeyDown, "", block))
+	e.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", block))
+	clip := e.SelectedText()
+	if clip != "a\nc" {
+		t.Fatalf("setup: block copy %q", clip)
+	}
+	e.GoToLine(2)
+	e.HandleKey(tcell.NewEventKey(tcell.KeyRight, "", block))
+	d.ShowFind(e)
+	if got := d.fFind.Value(); got != "x" {
+		t.Fatalf("Find what = %q, want the one-row block", got)
+	}
+	d.Hide()
+	e.GoToLine(0)
+	e.Paste(clip)
+	if got := e.Text(); got != "aab\nccd\nxy" {
+		t.Errorf("Text() = %q, want the block pasted as a column", got)
 	}
 }

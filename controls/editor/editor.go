@@ -385,9 +385,10 @@ func (e *Editor) SetCurrentLineHighlight(v bool) { e.lineHighlight = v }
 func (e *Editor) CurrentLineHighlight() bool { return e.lineHighlight }
 
 // SetMarkInvisibles draws the characters that can't be told from a space or from
-// nothing (no-break space, zero-width space, byte order mark) as a one-column dot
-// in theme.StyleEditorInvisible, wherever they are, so that the caret visibly
-// steps over them. A selection, match or paired token keeps its own colours, with
+// nothing (no-break and zero-width spaces, byte order mark, soft hyphen, control
+// characters other than tab, direction marks) as a one-column dot in
+// theme.StyleEditorInvisible, wherever they are, so that the caret visibly steps
+// over them. The zero-width joiner and non-joiner are not marked: text needs them. A selection, match or paired token keeps its own colours, with
 // the dot in them. The text is unchanged. Off by default: in a view of data they
 // are not a mistake.
 func (e *Editor) SetMarkInvisibles(v bool) { e.doc.setMarkInvisibles(v) }

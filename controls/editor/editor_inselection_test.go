@@ -76,8 +76,9 @@ func TestInSelectionScopeFollowsLinesInsertedAbove(t *testing.T) {
 
 // TestInSelectionScopeInvalidatedByEditOnBoundaryRow: an edit on the scope's
 // first or last row may have moved its columns, which can't be known, so the
-// scope empties and nothing is found or replaced, rather than text the user did
-// not select.
+// scope is lost and nothing is replaced, rather than text the user did not
+// select. Find covers the whole document then: F3 used to report no matches with
+// every one of them still highlighted.
 func TestInSelectionScopeInvalidatedByEditOnBoundaryRow(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -95,8 +96,18 @@ func TestInSelectionScopeInvalidatedByEditOnBoundaryRow(t *testing.T) {
 			setSearch(t, e, SearchOptions{Query: "foo", Replace: "Z", InSelection: true})
 			tc.edit(e)
 			before := e.Text()
-			if e.FindNext(1) {
-				t.Error("FindNext found a match in an invalidated scope")
+			if e.HasSearchScope() {
+				t.Error("HasSearchScope = true after the edit")
+			}
+			seen := map[string]bool{}
+			for range e.MatchCount() {
+				seen[findAt(t, e, 1)] = true
+				if e.ReplaceCurrent() {
+					t.Fatalf("ReplaceCurrent replaced with the scope lost: %q", e.Text())
+				}
+			}
+			if len(seen) != 4 {
+				t.Errorf("FindNext visited %v, want all 4 matches", seen)
 			}
 			if got := e.ReplaceAll(); got != 0 {
 				t.Errorf("ReplaceAll = %d, want 0", got)

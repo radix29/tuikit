@@ -48,10 +48,10 @@ type FindReplaceDialog struct {
 
 	// rescope makes the next search compile afresh even with the options
 	// unchanged: set when Replace opens on a selection that is not the current
-	// match, i.e. a new selection for "In selection only" to scope to. Without it
-	// a reopened dialog kept the scope of the selection it was last compiled
-	// against (emptied, if an edit since touched its first or last row), and Find
-	// Next reported no matches with the new selection on screen.
+	// match, or on any selection once an edit has lost the scope, i.e. a new
+	// selection for "In selection only" to scope to. Without it a reopened dialog
+	// kept the scope of the selection it was last compiled against, and Find Next
+	// reported no matches with the new selection on screen.
 	rescope bool
 
 	// ring is the focus ring over fields() and buttons(): its default button
@@ -136,12 +136,14 @@ func (d *FindReplaceDialog) show(target *editor.Editor, replace bool) {
 	// Seed from a single-line selection, as every other editor's Find does. A
 	// multi-line selection is left alone: that is what "in selection only" is for.
 	if d.target.HasSelection() {
-		if sel := d.target.SelectedText(); sel != "" && !strings.Contains(sel, "\n") {
+		if sel := d.target.SelectionText(); sel != "" && !strings.Contains(sel, "\n") {
 			d.fFind.SetValue(sel)
 		}
 	}
-	if cur, _ := d.target.MatchPosition(); replace && cur == 0 && d.target.HasSelection() {
-		d.rescope = true
+	if replace && d.target.HasSelection() {
+		if cur, _ := d.target.MatchPosition(); cur == 0 || d.scopeMissing() {
+			d.rescope = true
+		}
 	}
 	d.ring.Reset()
 	d.Show()
@@ -287,6 +289,12 @@ func (d *FindReplaceDialog) ensureSearch() bool {
 	return d.applyOptions()
 }
 
+// scopeMissing reports whether the target's search is "in selection only" with no
+// selection to stay in: Find covers the whole document, Replace refuses.
+func (d *FindReplaceDialog) scopeMissing() bool {
+	return d.target.SearchOpts().InSelection && !d.target.HasSearchScope()
+}
+
 func (d *FindReplaceDialog) doFind(dir int) {
 	if !d.ensureSearch() {
 		return
@@ -300,6 +308,11 @@ func (d *FindReplaceDialog) doFind(dir int) {
 
 func (d *FindReplaceDialog) doReplace() {
 	if !d.ensureSearch() {
+		return
+	}
+	if d.scopeMissing() {
+		// Finding instead, as below, would step through matches Replace never touches.
+		d.setStatus(Strings.NoMatchesInSelection, true)
 		return
 	}
 	if d.target.ReplaceCurrent() {

@@ -59,6 +59,43 @@ func TestInvisiblesAreMarked(t *testing.T) {
 	}
 }
 
+// Every invisible is marked in one cell, between letters and before text that
+// clusters. The joiners are not: Persian and the Indic scripts are written with
+// them, and emoji sequences are built from them. Nor are visible neighbours of
+// the marked ranges.
+func TestWhichCharactersAreMarked(t *testing.T) {
+	marked := []rune{0x7F, 0xA0, 0xAD, 0x200B, 0x200E, 0x200F, 0x202A, 0x202B, 0x202C, 0x202D, 0x202E, 0x202F,
+		0x2060, 0x2066, 0x2067, 0x2068, 0x2069, 0xFEFF}
+	for r := rune(0); r < 0x20; r++ {
+		if r != '\t' && r != '\n' && r != '\r' { // the last two end a line
+			marked = append(marked, r)
+		}
+	}
+	for r := rune(0x80); r <= 0x9F; r++ {
+		marked = append(marked, r)
+	}
+	for _, r := range marked {
+		for _, wrap := range []bool{false, true} {
+			e, s := invisibleEditor("a"+string(r)+"b"+string(r)+"e\u0301", wrap, 20, 3)
+			e.Draw(s)
+			text, marks := screenRow(s, 0, 6, theme.StyleEditorInvisible())
+			if text != "a·b·e\u0301 " || marks != ".^.^.." {
+				t.Errorf("%U, wrap %v: drew %q marked %s", r, wrap, text, marks)
+			}
+			if got := e.doc.maxDisplayWidth(); got != 5 {
+				t.Errorf("%U, wrap %v: line width = %d, want 5", r, wrap, got)
+			}
+		}
+	}
+	for _, r := range []rune{'\t', ' ', '~', '¡', '¬', '®', 0x200C, 0x200D, 0x2010, 0x2027, 0x2030} {
+		e, s := invisibleEditor("a"+string(r)+"b", false, 20, 3)
+		e.Draw(s)
+		if text, marks := screenRow(s, 0, 8, theme.StyleEditorInvisible()); strings.Contains(marks, "^") {
+			t.Errorf("%U: drew %q marked %s", r, text, marks)
+		}
+	}
+}
+
 // The caret steps over each mark, a click lands on it, and Backspace removes it.
 func TestCaretStepsOverMarkedInvisibles(t *testing.T) {
 	for _, wrap := range []bool{false, true} {
@@ -124,7 +161,8 @@ func TestMarkInvisiblesOffAndSwitched(t *testing.T) {
 // with wide and joined text.
 func TestMarkedColumnsRoundTrip(t *testing.T) {
 	m := tabCols{tab: 3, marks: true}
-	for _, text := range []string{"", "\u200B", "a\u200B\tb", "日\uFEFF👍🏽\u200Be\u0301\u00A0", "\u200B\u200B日", "x\u200By"} {
+	for _, text := range []string{"", "\u200B", "a\u200B\tb", "日\uFEFF👍🏽\u200Be\u0301\u00A0", "\u200B\u200B日", "x\u200By",
+		"\x00\u202E日\u2069e\u0301\u00AD\u202F"} {
 		line := []rune(text)
 		col := 0
 		for i := 0; i < len(line); {

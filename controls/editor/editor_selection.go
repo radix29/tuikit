@@ -199,20 +199,40 @@ func (e *Editor) selectionRangeForLine(lineIdx int) (startCol, endCol int, ok bo
 }
 
 // blockClip is the text most recently copied out of a block (column) selection,
-// in any Editor. Paste compares its argument against it to tell a block copy that
+// in any Editor (SelectedText). Paste compares its argument against it to tell a block copy that
 // round-tripped through the OS clipboard from ordinary multi-line text, pasting it
-// back rectangularly. Cleared by reading a non-block selection of the same text.
+// back rectangularly. Cleared by copying a non-block selection of the same text.
 // Shared, as the clipboard is: kept per Editor, a column copied in one query tab
 // pasted as plain lines in another. Package-level state with no lock, like
 // defaultIndentWidth: UI goroutine only.
 var blockClip string
 
-// SelectedText returns the selected text, or "" if none. For a block (column)
-// selection each affected row's slice (blockRuneRange) is joined with "\n", as for a
-// linear multi-line selection. It also records a block selection's text in
-// blockClip so a later Paste of the same text can put it back rectangularly;
-// every copy path (Edit > Copy, Ctrl+C, the context menu) passes through here.
+// SelectedText returns the selected text (SelectionText) for the clipboard: it
+// also records a block selection's text in blockClip so a later Paste of the same
+// text can put it back rectangularly. Every copy path (Edit > Copy, Ctrl+C, the
+// context menu) passes through here. A host reading the selection for anything
+// but a copy calls SelectionText: running a second column through this one made
+// the column still on the clipboard paste as plain lines.
 func (e *Editor) SelectedText() string {
+	text := e.SelectionText()
+	switch {
+	case text == "":
+	case e.selBlock:
+		blockClip = text
+	case text == blockClip:
+		// The same text copied as plain lines. Any other text leaves the mark: the
+		// block may still be on the clipboard, as not every host reading the
+		// selection here copies it.
+		blockClip = ""
+	}
+	return text
+}
+
+// SelectionText returns the selected text, or "" if none, without marking it as
+// copied (SelectedText does): for a host that runs the selection or searches for
+// it. For a block (column) selection each affected row's slice (blockRuneRange)
+// is joined with "\n", as for a linear multi-line selection.
+func (e *Editor) SelectionText() string {
 	if !e.HasSelection() {
 		return ""
 	}
@@ -232,20 +252,12 @@ func (e *Editor) SelectedText() string {
 			lo, hi := e.blockRuneRange(r, loX, hiX)
 			sb.WriteString(string(e.doc.Line(r)[lo:hi]))
 		}
-		blockClip = sb.String()
-		return blockClip
+		return sb.String()
 	}
-	text := e.streamText()
-	// Forgotten only when this text is the same: a host reads the selection for
-	// more than copying (running it), and dropping the mark for any other text made
-	// the block still on the clipboard paste as plain lines.
-	if text == blockClip {
-		blockClip = ""
-	}
-	return text
+	return e.streamText()
 }
 
-// streamText is SelectedText for a linear (stream) selection.
+// streamText is SelectionText for a linear (stream) selection.
 func (e *Editor) streamText() string {
 	sr, sc, er, ec := e.selectionBounds()
 	if sr == er {
