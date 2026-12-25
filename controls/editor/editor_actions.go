@@ -246,13 +246,13 @@ func (e *Editor) smartIndentBonus() int {
 	return max(e.indentRule(left), 0) * e.indentWidth
 }
 
-// leadingIndentForNewLine reports how many leading whitespace runes the cursor's
-// line starts with, clamped to the cursor column so splitting inside the
-// indentation copies only what is left of the cursor (SSMS's smart indenting).
-// A tab counts as one rune, mirroring dedentAmount.
-func (e *Editor) leadingIndentForNewLine() int {
+// leadingIndentForNewLine returns the whitespace the cursor's line starts with,
+// clamped to the cursor column so splitting inside the indentation copies only
+// what is left of the cursor (SSMS's smart indenting). It is the text itself, not
+// a count: a kept tab (see SetTabExpansion) must be copied as a tab, not a space.
+func (e *Editor) leadingIndentForNewLine() string {
 	if e.cursorRow < 0 || e.cursorRow >= e.doc.Len() {
-		return 0
+		return ""
 	}
 	line := e.doc.Line(e.cursorRow)
 	limit := min(e.cursorCol, len(line))
@@ -260,7 +260,7 @@ func (e *Editor) leadingIndentForNewLine() int {
 	for n < limit && (line[n] == ' ' || line[n] == '\t') {
 		n++
 	}
-	return n
+	return string(line[:n])
 }
 
 // IndentLines inserts e.indentWidth spaces at column 0 of the current line (or
