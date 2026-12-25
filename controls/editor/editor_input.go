@@ -348,11 +348,26 @@ func (e *Editor) keyRight(k keyCtx) keyOutcome {
 	return keyActed
 }
 
+// keyHome goes to the line's first non-blank character, or to column 0 when
+// already there, as in SSMS. Like End it means the logical line in wrap mode too.
+// Ctrl+Home is the start of the text.
 func (e *Editor) keyHome(k keyCtx) keyOutcome {
 	if k.ctrl {
-		e.cursorRow = 0
+		e.cursorRow, e.cursorCol = 0, 0
+		return keyActed
 	}
-	e.cursorCol = 0
+	col := 0
+	if e.cursorRow < e.doc.Len() {
+		line := e.doc.Line(e.cursorRow)
+		// A line of blanks alone has no such character: column 0.
+		if n := leadingBlanks(line); n < len(line) && n != e.cursorCol {
+			col = n
+		}
+	}
+	e.cursorCol = col
+	// Back to the left edge, so the indent shows; applyKey's ensureCursorVisible
+	// scrolls right again if the indent is wider than the view.
+	e.setScrollCol(0)
 	return keyActed
 }
 

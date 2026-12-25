@@ -1,6 +1,8 @@
 package editor
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v3"
@@ -81,5 +83,71 @@ func TestEditorKeysThatKeepTheSelection(t *testing.T) {
 				t.Fatal("the key dropped the selection")
 			}
 		})
+	}
+}
+
+// TestEditorHomeTogglesFirstNonBlank: Home goes to the line's first non-blank
+// character, and to column 0 when already there, as in SSMS.
+func TestEditorHomeTogglesFirstNonBlank(t *testing.T) {
+	for name, tc := range map[string]struct {
+		text  string
+		col   int
+		mod   tcell.ModMask
+		wants []int // the cursor column after each Home
+	}{
+		"from the end":           {text: "    SELECT", col: 10, wants: []int{4, 0, 4}},
+		"from the indent":        {text: "    SELECT", col: 2, wants: []int{4, 0}},
+		"kept tabs":              {text: "\t\tSELECT", col: 5, wants: []int{2, 0}},
+		"no indent":              {text: "SELECT", col: 3, wants: []int{0, 0}},
+		"blank line":             {text: "    ", col: 3, wants: []int{0, 0}},
+		"empty line":             {text: "", col: 0, wants: []int{0}},
+		"marked blank is text":   {text: "  \u0301x", col: 4, wants: []int{1, 0}},
+		"Ctrl+Home is the start": {text: "    SELECT", col: 10, mod: tcell.ModCtrl, wants: []int{0, 0}},
+	} {
+		for _, wrap := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/wrap=%v", name, wrap), func(t *testing.T) {
+				e := newTestEditor(tc.text)
+				e.SetBounds(0, 0, 12, 5) // narrow: the longer lines wrap
+				e.SetWrapMode(wrap)
+				e.cursorCol = tc.col
+				for i, want := range tc.wants {
+					e.HandleKey(tuikittest.Key(tcell.KeyHome, tc.mod))
+					if e.cursorCol != want {
+						t.Fatalf("Home %d: col %d, want %d", i+1, e.cursorCol, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestEditorShiftHomeTogglesTheSelectionEnd(t *testing.T) {
+	e := newTestEditor("    hello")
+	e.cursorCol = 9
+	for i, want := range []string{"hello", "    hello"} {
+		e.HandleKey(tuikittest.Key(tcell.KeyHome, tcell.ModShift))
+		if got := e.SelectedText(); got != want {
+			t.Fatalf("Shift+Home %d selected %q, want %q", i+1, got, want)
+		}
+	}
+}
+
+// TestEditorHomeShowsTheIndent: stopping at the first non-blank must not leave a
+// scrolled view with the indent cut off, unless the indent is wider than the view.
+func TestEditorHomeShowsTheIndent(t *testing.T) {
+	for _, tc := range []struct {
+		indent  int
+		scrolls bool
+	}{{4, false}, {60, true}} {
+		e := newTestEditor(strings.Repeat(" ", tc.indent) + strings.Repeat("x", 100))
+		e.SetBounds(0, 0, 40, 5)
+		e.HandleKey(tuikittest.Key(tcell.KeyEnd, tcell.ModNone))
+		if e.scrollCol == 0 {
+			t.Fatal("precondition: End did not scroll")
+		}
+		e.HandleKey(tuikittest.Key(tcell.KeyHome, tcell.ModNone))
+		if e.cursorCol != tc.indent || (e.scrollCol > 0) != tc.scrolls {
+			t.Fatalf("indent %d: Home at col %d, scrollCol %d, want scrolled %v", tc.indent, e.cursorCol, e.scrollCol, tc.scrolls)
+		}
 	}
 }

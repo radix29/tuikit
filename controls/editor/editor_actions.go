@@ -256,12 +256,17 @@ func (e *Editor) leadingIndentForNewLine() string {
 		return ""
 	}
 	line := e.doc.Line(e.cursorRow)
-	limit := min(e.cursorCol, len(line))
+	return string(line[:min(e.cursorCol, leadingBlanks(line))])
+}
+
+// leadingBlanks returns how many runes of spaces and tabs line starts with. A
+// blank carrying a combining mark is text: stopping after it would split it.
+func leadingBlanks(line []rune) int {
 	n := 0
-	for n < limit && (line[n] == ' ' || line[n] == '\t') {
+	for n < len(line) && (line[n] == ' ' || line[n] == '\t') && isWrapSpace(line, n, core.NextGrapheme(line, n)) {
 		n++
 	}
-	return string(line[:n])
+	return n
 }
 
 // IndentLines inserts e.indentWidth spaces at column 0 of the current line (or
