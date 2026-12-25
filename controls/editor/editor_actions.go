@@ -72,6 +72,11 @@ func (e *Editor) SelectRange(anchorRow, anchorCol, row, col int) {
 func (e *Editor) Undo() { e.undo(); e.settleCursor() }
 func (e *Editor) Redo() { e.redo(); e.settleCursor() }
 
+// CanUndo and CanRedo report whether Undo and Redo would do anything, for a
+// host's menu to grey them. False while read-only, which keeps the history.
+func (e *Editor) CanUndo() bool { return !e.readOnly && len(e.undoStack) > 0 }
+func (e *Editor) CanRedo() bool { return !e.readOnly && len(e.redoStack) > 0 }
+
 // settleCursor ends every action that moves the cursor outside HandleKey: cursor
 // clamped, goal column re-anchored on it, scrolled into view. applyKey does the
 // same for keys, but Cut, Paste and the Edit menu never pass through it; without
@@ -83,6 +88,9 @@ func (e *Editor) settleCursor() {
 	e.clampCursor()
 	e.finalizeStep()
 	e.desiredCol = e.cursorDisplayCol()
+	if x, ok := e.blockCaretX(); ok {
+		e.desiredCol = x // the block's column, as applyKey keeps it
+	}
 	e.ensureCursorVisible()
 }
 

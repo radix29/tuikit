@@ -51,6 +51,44 @@ func TestFindDialogSeedsFromSingleLineSelection(t *testing.T) {
 	}
 }
 
+// A selection seeds the text it holds, so with Regular expression ticked it goes
+// in escaped: count(*) as a pattern does not compile, and a.b matches "axb".
+func TestFindDialogEscapesTheSeedForARegexp(t *testing.T) {
+	for _, show := range []func(*FindReplaceDialog, *editor.Editor){
+		(*FindReplaceDialog).ShowFind, (*FindReplaceDialog).ShowReplace,
+	} {
+		for _, sel := range []string{"count(*)", "a.b"} {
+			d, e := newFindTest(t, sel+" axb "+sel)
+			d.cbRegex.SetChecked(true)
+			e.SelectRange(0, 0, 0, len(sel))
+			show(d, e)
+			d.doFind(1)
+			if msg, isErr := d.Status(); isErr || !strings.Contains(msg, " of 2") {
+				t.Errorf("status = %q (err=%v) for %q, want one of 2 matches", msg, isErr, sel)
+			}
+			if got := e.SelectedText(); got != sel {
+				t.Errorf("found %q, want %q", got, sel)
+			}
+
+			// Reopening on the match seeds the same pattern, not a twice-escaped one.
+			want := d.fFind.Value()
+			d.Hide()
+			show(d, e)
+			if got := d.fFind.Value(); got != want {
+				t.Errorf("Find what = %q on reopening, want %q", got, want)
+			}
+
+			// A literal search takes the text as it is.
+			d.Hide()
+			d.cbRegex.SetChecked(false)
+			show(d, e)
+			if got := d.fFind.Value(); got != sel {
+				t.Errorf("Find what = %q for a literal search, want %q", got, sel)
+			}
+		}
+	}
+}
+
 // With "In selection only" ticked the selection is the scope, not a search term,
 // also when it lies inside one line. Find has no such option and still seeds.
 func TestReplaceInSelectionOnlyKeepsTheTypedTerm(t *testing.T) {

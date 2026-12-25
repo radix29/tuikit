@@ -421,9 +421,6 @@ func (e *Editor) Paste(text string) {
 		e.pushUndoSpan(top, bot+1)
 		e.blockInsert([]rune(text))
 		e.settleCursor()
-		if x, ok := e.blockCaretX(); ok {
-			e.desiredCol = x // the block's column, as applyKey keeps it
-		}
 		return
 	}
 	if blockClip != "" && text == blockClip {

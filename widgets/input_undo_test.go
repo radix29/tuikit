@@ -191,3 +191,26 @@ func TestInputFieldUndoHistoryIsBounded(t *testing.T) {
 		t.Errorf("%d steps of a megabyte and more kept, want 1 or 2", n)
 	}
 }
+
+// CanUndo and CanRedo follow the history, and are false in a disabled field.
+func TestInputFieldCanUndoAndCanRedo(t *testing.T) {
+	f := NewInputField("", 20, false)
+	check := func(when string, undo, redo bool) {
+		t.Helper()
+		if f.CanUndo() != undo || f.CanRedo() != redo {
+			t.Errorf("%s: CanUndo %v, CanRedo %v; want %v, %v", when, f.CanUndo(), f.CanRedo(), undo, redo)
+		}
+	}
+	f.SetValue("a")
+	check("value set", false, false)
+	f.Paste("b")
+	f.Paste("c")
+	check("edited", true, false)
+	f.Undo()
+	check("one of two undone", true, true)
+	f.SetEnabled(false)
+	check("disabled", false, false)
+	f.SetEnabled(true)
+	f.Undo()
+	check("all undone", false, true)
+}

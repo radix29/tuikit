@@ -2,6 +2,7 @@ package dialogs
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/gdamore/tcell/v3"
@@ -136,9 +137,14 @@ func (d *FindReplaceDialog) show(target *editor.Editor, replace bool) {
 	// Seed from a single-line selection, as every other editor's Find does. A
 	// multi-line selection is left alone: that is what "in selection only" is for.
 	// So is any selection when Replace opens with that option ticked: it is the
-	// scope, and seeding from it overwrote the search term already typed.
+	// scope, and seeding from it overwrote the search term already typed. With
+	// Regular expression ticked the text is escaped, so it still finds itself:
+	// `count(*)` unescaped is an invalid regex.
 	if scoped := replace && d.cbSel.Checked(); !scoped && d.target.HasSelection() {
 		if sel := d.target.SelectionText(); sel != "" && !strings.Contains(sel, "\n") {
+			if d.cbRegex.Checked() {
+				sel = regexp.QuoteMeta(sel)
+			}
 			d.fFind.SetValue(sel)
 		}
 	}

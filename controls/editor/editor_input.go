@@ -173,13 +173,14 @@ var editorKeys = map[tcell.Key]keyBinding{
 }
 
 // keyUndo is Ctrl+Z, and redo as Ctrl+Shift+Z on terminals that report the Shift.
+// An undo leaves the selection its step restored; one too many keeps it.
 func (e *Editor) keyUndo(k keyCtx) keyOutcome {
 	if k.shift {
 		e.redo()
-	} else {
-		e.undo()
+		return keyActed
 	}
-	return keyActed
+	e.undo()
+	return keyKeptSelection
 }
 
 // keyBindingFor is ev's row in editorKeys, or keyText for a key absent there.
