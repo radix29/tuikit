@@ -181,8 +181,9 @@ func (e *Editor) MoveLinesDown() {
 	e.settleCursor()
 }
 
-// DefaultIndentWidth is how many spaces IndentLines and the Tab key insert in an
-// Editor whose width has not been set. The Tab key never inserts a tab. A tab already
+// DefaultIndentWidth is how many columns apart the indent stops of Tab, IndentLines
+// and DedentLines are in an Editor whose width has not been set. The Tab key inserts
+// spaces, never a tab. A tab already
 // in the text is drawn this many columns wide. A host that keeps its own default indent width (e.g. in its
 // configuration) must keep it equal to this one.
 const DefaultIndentWidth = 4
@@ -208,8 +209,9 @@ func SetDefaultIndentWidth(n int) {
 // enforce; a host's own setting should clamp to the same range.
 const MaxIndentWidth = 16
 
-// SetIndentWidth sets how many spaces Tab, IndentLines, DedentLines and tab
-// expansion use in this editor, and how many columns a kept tab is drawn as. Values outside 1..MaxIndentWidth are ignored.
+// SetIndentWidth sets how many columns apart this editor's indent stops are (Tab,
+// IndentLines, DedentLines), how many spaces tab expansion puts for a tab, and how
+// many columns a kept tab is drawn as. Values outside 1..MaxIndentWidth are ignored.
 //
 // Call it at construction, before any SetText: SetText expands code tabs
 // (SetTabExpansion) at the current width, and a caller that snapshots Text() afterwards to detect edits would
@@ -269,32 +271,49 @@ func leadingBlanks(line []rune) int {
 	return n
 }
 
-// IndentLines inserts e.indentWidth spaces at column 0 of the current line (or
-// every line spanned by the selection). An active selection is preserved, its ends
-// moving with their text, except that one at column 0 stays there and takes in the
-// new indent: shifted past it, whole selected lines lost the first line's indent to
-// the next Cut or Copy. A caret with nothing selected stays on its character.
+// spacesToStop returns the spaces that take display column col to the next indent
+// stop, a multiple of the indent width.
+func (e *Editor) spacesToStop(col int) []rune {
+	return slices.Repeat([]rune{' '}, e.indentWidth-col%e.indentWidth)
+}
+
+// indentCols returns how many display columns line's leading blanks take.
+func (e *Editor) indentCols(line []rune) int {
+	return e.doc.tabs.runesWidth(line[:leadingBlanks(line)])
+}
+
+// IndentLines indents the current line (or every line spanned by the selection)
+// with spaces at column 0. The first line with text on it goes to the next indent
+// stop, and the others move by as much: snapped each to its own stop, lines would
+// lose their alignment with each other ("a," above a leading-comma ", b").
+//
+// An active selection is preserved, its ends moving with their text, except that
+// one at column 0 stays there and takes in the new indent: shifted past it, whole
+// selected lines lost the first line's indent to the next Cut or Copy. A caret with
+// nothing selected stays on its character.
 func (e *Editor) IndentLines() {
 	if e.readOnly {
 		return
 	}
 	sr, er := e.affectedLineRange()
+	ref := sr
+	for r := sr; r <= er; r++ {
+		if line := e.doc.Line(r); leadingBlanks(line) < len(line) {
+			ref = r
+			break
+		}
+	}
+	ins := e.spacesToStop(e.indentCols(e.doc.Line(ref)))
 	e.pushUndoSpan(sr, er+1)
 	hadSelection := e.HasSelection()
 	shift := func(col int) int {
 		if col == 0 && hadSelection {
 			return 0
 		}
-		return col + e.indentWidth
+		return col + len(ins)
 	}
 	for r := sr; r <= er; r++ {
-		line := e.doc.Line(r)
-		nl := make([]rune, len(line)+e.indentWidth)
-		for i := range e.indentWidth {
-			nl[i] = ' '
-		}
-		copy(nl[e.indentWidth:], line)
-		e.doc.setLine(r, nl)
+		e.doc.setLine(r, slices.Concat(ins, e.doc.Line(r)))
 		if r == e.cursorRow {
 			e.cursorCol = shift(e.cursorCol)
 		}
@@ -305,47 +324,79 @@ func (e *Editor) IndentLines() {
 	e.settleCursor()
 }
 
-// DedentLines removes one leading tab, or up to e.indentWidth leading spaces,
-// from the current line (or every line spanned by the selection). An active
-// selection is preserved, its columns shifted left by what was removed per row.
+// DedentLines takes the current line (or the first indented line of those spanned
+// by the selection) back to the previous indent stop, and the others by as much,
+// or as far as their own indent goes (see IndentLines). An active selection is
+// preserved, its columns shifted left by what was removed per row.
 func (e *Editor) DedentLines() {
 	if e.readOnly {
 		return
 	}
 	sr, er := e.affectedLineRange()
+	cols := e.dedentCols(sr, er)
+	if cols == 0 {
+		return
+	}
 	e.undoable(sr, er+1, func() {
 		for r := sr; r <= er; r++ {
 			line := e.doc.Line(r)
-			removed := e.dedentAmount(line)
-			if removed == 0 {
-				continue
+			nl := e.dedentLine(line, cols)
+			removed := len(line) - len(nl)
+			shift := func(col int) int {
+				if col == 0 {
+					return 0 // removed is negative where a tab became several spaces
+				}
+				return max(0, col-removed)
 			}
-			nl := make([]rune, len(line)-removed)
-			copy(nl, line[removed:])
 			e.doc.setLine(r, nl)
 			if r == e.cursorRow {
-				e.cursorCol = max(0, e.cursorCol-removed)
+				e.cursorCol = shift(e.cursorCol)
 			}
 			if e.selecting && r == e.selAnchorRow {
-				e.selAnchorCol = max(0, e.selAnchorCol-removed)
+				e.selAnchorCol = shift(e.selAnchorCol)
 			}
 		}
 	})
 	e.settleCursor()
 }
 
-// dedentAmount reports how many leading runes DedentLines should strip: one
-// leading tab (kept in the text; see SetTabExpansion), else up to
-// e.indentWidth leading spaces.
-func (e *Editor) dedentAmount(line []rune) int {
-	if len(line) > 0 && line[0] == '\t' {
-		return 1
+// dedentCols is how many columns DedentLines takes off rows sr..er: what brings
+// the first indented line back to the previous indent stop. A line of blanks only
+// decides when no line with text is indented. 0 when none is.
+func (e *Editor) dedentCols(sr, er int) int {
+	blank := 0
+	for r := sr; r <= er; r++ {
+		line := e.doc.Line(r)
+		w := e.indentCols(line)
+		if w == 0 {
+			continue
+		}
+		cols := (w-1)%e.indentWidth + 1
+		if leadingBlanks(line) < len(line) {
+			return cols
+		}
+		if blank == 0 {
+			blank = cols
+		}
 	}
-	n := 0
-	for n < len(line) && n < e.indentWidth && line[n] == ' ' {
-		n++
+	return blank
+}
+
+// dedentLine returns line with up to cols columns of its leading blanks removed,
+// taken from their right end so that a kept tab (see SetTabExpansion) before them
+// survives. A tab wider than what is left to remove becomes the spaces that remain.
+// The line itself is returned when it has no indent.
+func (e *Editor) dedentLine(line []rune, cols int) []rune {
+	lead := leadingBlanks(line)
+	keep := lead
+	for keep > 0 && cols > 0 {
+		keep--
+		cols -= e.doc.tabs.runesWidth(line[keep : keep+1])
 	}
-	return n
+	if keep == lead {
+		return line
+	}
+	return slices.Concat(line[:keep], slices.Repeat([]rune{' '}, max(-cols, 0)), line[lead:])
 }
 
 // SetLineComment sets the language's line-comment prefix ("--" for SQL, "//"

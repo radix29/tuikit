@@ -493,9 +493,7 @@ func (e *Editor) keyTab(k keyCtx) keyOutcome {
 	}
 	if e.blockEditing() {
 		e.pushUndoLocal()
-		for range e.indentWidth {
-			e.blockInsertRune(' ')
-		}
+		e.blockInsert(e.spacesToStop(e.blockCollapse()))
 		return keyKeptSelection
 	}
 	if k.hadSelection {
@@ -508,8 +506,8 @@ func (e *Editor) keyTab(k keyCtx) keyOutcome {
 	if k.hadSelection {
 		e.deleteSelection()
 	}
-	for range e.indentWidth {
-		e.insertRune(' ')
+	for _, r := range e.spacesToStop(e.cursorDisplayCol()) {
+		e.insertRune(r)
 	}
 	return keyActed
 }

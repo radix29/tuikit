@@ -286,3 +286,100 @@ func TestSmartIndentOffByDefault(t *testing.T) {
 		t.Fatalf("Text() = %q, want %q", got, want)
 	}
 }
+
+func TestTabGoesToTheNextIndentStop(t *testing.T) {
+	for _, tc := range []struct {
+		name, text string
+		col        int
+		want       string
+		wantCol    int
+	}{
+		{"column 0", "ab", 0, "    ab", 4},
+		{"column 2", "  ab", 2, "    ab", 4},
+		{"on a stop", "    ab", 4, "        ab", 8},
+		{"inside text", "abcde", 3, "abc de", 4},
+		{"after wide runes", "漢字x", 2, "漢字    x", 6},
+		{"after a wide rune", "漢x", 1, "漢  x", 3},
+		{"after a kept tab", "\t x", 2, "\t    x", 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor(tc.text)
+			e.cursorCol = tc.col
+			e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModNone))
+			if e.Text() != tc.want || e.cursorCol != tc.wantCol {
+				t.Fatalf("got %q, caret %d; want %q, caret %d", e.Text(), e.cursorCol, tc.want, tc.wantCol)
+			}
+			e.undo()
+			if e.Text() != tc.text {
+				t.Fatalf("undo left %q, want %q", e.Text(), tc.text)
+			}
+		})
+	}
+}
+
+func TestTabOverASelectionGoesToTheStopAfterItsStart(t *testing.T) {
+	e := newTestEditor("abcdefgh")
+	e.SelectRange(0, 1, 0, 6)
+	e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModNone))
+	if got, want := e.Text(), "a   gh"; got != want {
+		t.Fatalf("Text() = %q, want %q", got, want)
+	}
+}
+
+func TestBlockTabGoesToTheNextIndentStop(t *testing.T) {
+	e := newTestEditor("abcdef\nabcdef")
+	blockSelect(e, 0, 1, 1, 3)
+	for _, want := range []string{"a   def\na   def", "a       def\na       def"} {
+		e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModNone))
+		if got := e.Text(); got != want {
+			t.Fatalf("Text() = %q, want %q", got, want)
+		}
+	}
+	e.undo()
+	e.undo()
+	if got, want := e.Text(), "abcdef\nabcdef"; got != want {
+		t.Fatalf("undo left %q, want %q", got, want)
+	}
+}
+
+func TestIndentAndDedentSnapToIndentStops(t *testing.T) {
+	for _, tc := range []struct{ name, text, indented, dedented string }{
+		{"off a stop", "      a", "        a", "    a"},
+		{"on a stop", "    a", "        a", "a"},
+		{"not indented", "a", "    a", "a"},
+		{"lines keep their alignment", "        a,\n      , b", "            a,\n          , b", "    a,\n  , b"},
+		{"the first line decides", "  a\n    b", "    a\n      b", "a\n  b"},
+		{"an unindented first line stays", "a\n      b", "    a\n          b", "a\n    b"},
+		{"a blank first line does not decide", "\n  a\n  b", "  \n    a\n    b", "\na\nb"},
+		{"nor does one of blanks", "   \n  a", "     \n    a", " \na"},
+		{"only blanks", "      ", "        ", "    "},
+		{"a kept tab", "\ta", "    \ta", "a"},
+		{"a tab before spaces survives", "\t  a", "  \t  a", "\ta"},
+		{"a tab wider than the step", "  \ta", "    \ta", "    a"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, op := range []struct {
+				name string
+				do   func(*Editor)
+				want string
+			}{
+				{"IndentLines", (*Editor).IndentLines, tc.indented},
+				{"DedentLines", (*Editor).DedentLines, tc.dedented},
+			} {
+				e := newTestEditor(tc.text)
+				e.SelectAll()
+				op.do(e)
+				if got := e.Text(); got != op.want {
+					t.Errorf("%s = %q, want %q", op.name, got, op.want)
+				}
+				if got := e.SelectedText(); got != op.want {
+					t.Errorf("%s left %q selected, want all of %q", op.name, got, op.want)
+				}
+				e.undo()
+				if got := e.Text(); got != tc.text {
+					t.Errorf("%s: undo left %q, want %q", op.name, got, tc.text)
+				}
+			}
+		})
+	}
+}
