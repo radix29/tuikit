@@ -95,3 +95,41 @@ func TestWrapMeasuresClusters(t *testing.T) {
 		t.Fatalf("segments = %v, want [{0 3} {3 5}]", segs)
 	}
 }
+
+// A wrapped row ending in a multi-rune cluster keeps the caret before that
+// cluster, by Down or a click past the row's end: one rune short of the
+// row's end was inside it, and the next character typed split it.
+func TestWrapCaretStopsBeforeTheRowsLastCluster(t *testing.T) {
+	for _, g := range graphemeCases {
+		// Wrapped at 5: "abc"+g, then "defgh", then "i".
+		line := "abc" + g + "defghi"
+		for name, move := range map[string]func(e *Editor){
+			"Down": func(e *Editor) {
+				e.SelectRange(0, 5, 0, 5)
+				e.HandleKey(tuikittest.Key(tcell.KeyDown, tcell.ModNone))
+			},
+			"click": func(e *Editor) {
+				e.HandleMouse(tuikittest.Mouse(5, 1, tcell.Button1, tcell.ModNone))
+				e.HandleMouse(tuikittest.Mouse(5, 1, tcell.ButtonNone, tcell.ModNone))
+			},
+		} {
+			e := NewEditor(nil)
+			e.SetGutterVisible(false)
+			e.SetWrapMode(true)
+			e.SetBounds(0, 0, 6, 6)
+			e.SetText("01234\n" + line)
+			e.Focus(true)
+			if vls := e.buildVisualLines(e.wrapWidth()); vls[1].end != len([]rune("abc"+g)) {
+				t.Fatalf("%q: setup: rows %v at width %d", g, vls, e.wrapWidth())
+			}
+			move(e)
+			if row, col := e.CursorPos(); row != 1 || col != 3 {
+				t.Errorf("%q: %s put the caret at (%d,%d), want (1,3), before the cluster", g, name, row, col)
+			}
+			e.HandleKey(tuikittest.Rune('x', tcell.ModNone))
+			if got, want := e.Text(), "01234\nabcx"+g+"defghi"; got != want {
+				t.Errorf("%q: typing after %s = %q, want %q", g, name, got, want)
+			}
+		}
+	}
+}
