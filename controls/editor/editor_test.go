@@ -12,10 +12,11 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
-// newTestEditor also forgets any block copy: blockClip is shared by every Editor,
-// so one an earlier test left would decide how this test's Paste goes in.
+// newTestEditor also forgets any block or line copy: blockClip and lineClip are
+// shared by every Editor, so one an earlier test left would decide how this
+// test's Paste goes in.
 func newTestEditor(text string) *Editor {
-	blockClip = ""
+	blockClip, lineClip = "", ""
 	e := NewEditor(nil)
 	e.SetText(text)
 	return e
@@ -757,6 +758,13 @@ func TestEditorUndoRestoresEveryEditPath(t *testing.T) {
 			blockClip = "1\n2\n3\n4"
 			e.cursorRow, e.cursorCol = 3, 2
 			e.Paste("1\n2\n3\n4")
+		}},
+		{"cut a line", func(e *Editor) { e.cursorRow, e.cursorCol = 1, 3; e.CutLine() }},
+		{"cut the last line", func(e *Editor) { e.cursorRow = 4; e.CutLine() }},
+		{"line paste", func(e *Editor) {
+			lineClip = "ab\n"
+			e.cursorRow, e.cursorCol = 1, 3
+			e.Paste("ab\n")
 		}},
 		{"replace all in a selection", func(e *Editor) {
 			selectRows(e, 1, 3)

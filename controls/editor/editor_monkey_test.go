@@ -203,6 +203,10 @@ func (m *editorMonkey) step() string {
 		e.Paste(t)
 		return fmt.Sprintf("Paste(%q)", t)
 	case n < 82:
+		if !e.HasSelection() {
+			e.CutLine()
+			return "CutLine"
+		}
 		e.Cut()
 		return "Cut"
 	case n < 85:

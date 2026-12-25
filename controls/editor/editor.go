@@ -457,6 +457,11 @@ func (e *Editor) Bounds() core.Rect { return e.rect }
 // CursorPos returns the caret's line and rune column, both zero-based.
 func (e *Editor) CursorPos() (row, col int) { return e.cursorRow, e.cursorCol }
 
+// CursorColumn returns the caret's zero-based terminal column within its line,
+// scrolling and wrapping aside: a tab counts as the columns it is drawn as and a
+// wide character as two, unlike CursorPos's rune column. For showing a position.
+func (e *Editor) CursorColumn() int { return e.cursorDisplayCol() }
+
 // LineCount returns the number of document lines, at least 1: the bound of what
 // GoToLine takes.
 func (e *Editor) LineCount() int { return e.doc.Len() }

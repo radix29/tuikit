@@ -382,22 +382,27 @@ func (e *Editor) keyEnd(k keyCtx) keyOutcome {
 	return keyActed
 }
 
-func (e *Editor) keyPgUp(keyCtx) keyOutcome {
-	if e.wrapMode {
-		e.moveVisualRows(-e.contentH())
-		return keyActed
-	}
-	e.cursorRow = max(0, e.cursorRow-e.contentH())
-	e.cursorCol = e.colForDesired()
-	return keyActed
-}
+func (e *Editor) keyPgUp(keyCtx) keyOutcome { return e.keyPage(-1) }
 
-func (e *Editor) keyPgDn(keyCtx) keyOutcome {
+func (e *Editor) keyPgDn(keyCtx) keyOutcome { return e.keyPage(1) }
+
+// keyPage is PgUp (dir -1) and PgDn (dir 1): view and caret move a page together,
+// so the caret keeps its screen row. Moving the caret alone left the scrolling to
+// ensureCursorVisible, which scrolls the least it can: one line for the first PgDn
+// from the top. PgDn stops at a full last page, but never pulls back a view
+// wheeled past it.
+func (e *Editor) keyPage(dir int) keyOutcome {
+	page := e.contentH()
+	if dir < 0 {
+		e.scrollRow = max(0, e.scrollRow-page)
+	} else {
+		e.scrollRow = max(e.scrollRow, min(e.scrollRows()-page, e.scrollRow+page))
+	}
 	if e.wrapMode {
-		e.moveVisualRows(e.contentH())
+		e.moveVisualRows(dir * page)
 		return keyActed
 	}
-	e.cursorRow = min(e.doc.Len()-1, e.cursorRow+e.contentH())
+	e.cursorRow = core.Clamp(e.cursorRow+dir*page, 0, e.doc.Len()-1)
 	e.cursorCol = e.colForDesired()
 	return keyActed
 }

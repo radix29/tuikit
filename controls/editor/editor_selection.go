@@ -207,6 +207,12 @@ func (e *Editor) selectionRangeForLine(lineIdx int) (startCol, endCol int, ok bo
 // defaultIndentWidth: UI goroutine only.
 var blockClip string
 
+// lineClip is the text of the line most recently taken whole (CopyLine, CutLine),
+// in any Editor, kept and compared as blockClip is: Paste puts it back as a line
+// above the caret's, not at the caret. Cleared by copying a selection of the same
+// text.
+var lineClip string
+
 // SelectedText returns the selected text (SelectionText) for the clipboard: it
 // also records a block selection's text in blockClip so a later Paste of the same
 // text can put it back rectangularly. Every copy path (Edit > Copy, Ctrl+C, the
@@ -215,6 +221,9 @@ var blockClip string
 // the column still on the clipboard paste as plain lines.
 func (e *Editor) SelectedText() string {
 	text := e.SelectionText()
+	if text == lineClip {
+		lineClip = ""
+	}
 	switch {
 	case text == "":
 	case e.selBlock:
@@ -355,6 +364,32 @@ func (e *Editor) Cut() string {
 	return text
 }
 
+// CopyLine and CutLine implement core.ClipboardLineTarget: the caret's line with
+// its line break, for a Copy or Cut with nothing selected, as in SSMS. A blank
+// line counts; an empty document has none. The selection is not looked at: the
+// host asks for a line only without one. Separate from SelectedText and Cut, and
+// so from CanCopy and CanCut, because the right-click menu reads those: the click
+// leaves the caret where it was, so Cut there would take a line the user did not
+// point at.
+func (e *Editor) CopyLine() string {
+	if !e.CanSelectAll() {
+		return ""
+	}
+	lineClip = string(e.doc.Line(e.cursorRow)) + "\n"
+	blockClip = "" // that column is off the clipboard now
+	return lineClip
+}
+
+func (e *Editor) CutLine() string {
+	if e.readOnly || !e.CanSelectAll() {
+		return ""
+	}
+	e.selecting, e.selBlock = false, false
+	text := e.CopyLine()
+	e.DeleteLines()
+	return text
+}
+
 // Paste inserts text at the cursor, replacing the selection if any. Embedded
 // newlines produce multiple lines, as typing them would.
 //
@@ -370,6 +405,9 @@ func (e *Editor) Cut() string {
 // block, one line per row at the cursor's column (see blockPaste). A block copy is
 // unmarked once it reaches the OS clipboard, so the only way to recognise it is the
 // text matching blockClip.
+//
+// A line taken whole (CopyLine) goes in above the cursor's line, which the cursor
+// stays on, unless there is a selection to replace. lineClip recognises it.
 func (e *Editor) Paste(text string) {
 	if e.readOnly || text == "" {
 		return
@@ -391,6 +429,16 @@ func (e *Editor) Paste(text string) {
 	if blockClip != "" && text == blockClip {
 		e.pushUndoSpan(e.blockPasteSpan(text))
 		e.blockPaste(text)
+		e.settleCursor()
+		return
+	}
+	if lineClip != "" && text == lineClip && !e.HasSelection() {
+		e.pushUndoLocal()
+		e.selecting, e.selBlock = false, false
+		col := e.cursorCol
+		e.cursorCol = 0
+		e.insertText(strings.Split(text, "\n"))
+		e.cursorCol = col
 		e.settleCursor()
 		return
 	}

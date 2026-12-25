@@ -178,6 +178,56 @@ func TestSearchRegexpReplacementReferences(t *testing.T) {
 	}
 }
 
+// TestSearchRegexpReplacementEscapes: `\n`, `\r`, `\t` and `\\` are escapes in a
+// regexp search's replacement only; any other backslash stays as typed.
+func TestSearchRegexpReplacementEscapes(t *testing.T) {
+	for _, c := range []struct {
+		replace string
+		literal bool
+		want    string
+	}{
+		{replace: `,\n$2`, want: "a,\nb"},
+		{replace: `,\r\n$2`, want: "a,\nb"}, // one line break, not two
+		{replace: `,\r$2`, want: "a,\nb"},
+		{replace: `\t$2`, want: "a\tb"},
+		{replace: `$1\n$2`, want: "a,\nb"},
+		{replace: `$\n`, want: "a$\n"},
+		{replace: `\\n`, want: `a\n`},
+		{replace: `\\\n`, want: "a\\\n"},
+		{replace: `\\$2`, want: `a\b`},
+		{replace: `\$2`, want: `a\b`},
+		{replace: `\d\N\`, want: `a\d\N\`},
+		{replace: `\n\t\\`, literal: true, want: `a\n\t\\`},
+	} {
+		e := newTestEditor("a, b")
+		opts := SearchOptions{Query: `(,) (b)`, Replace: c.replace, Regexp: true}
+		if c.literal {
+			opts.Query, opts.Regexp = ", b", false
+		}
+		setSearch(t, e, opts)
+		if got := e.SearchOpts().Replace; got != c.replace {
+			t.Errorf("SearchOpts().Replace = %q, want %q as typed", got, c.replace)
+		}
+		if n := e.ReplaceAll(); n != 1 {
+			t.Errorf("replace %q: ReplaceAll = %d, want 1", c.replace, n)
+		}
+		if got := e.Text(); got != c.want {
+			t.Errorf("replace %q: text = %q, want %q", c.replace, got, c.want)
+		}
+	}
+}
+
+// TestSearchRegexpEscapesAreReadFromTheTemplateOnly: a backslash the group brings
+// in is the document's text, not an escape.
+func TestSearchRegexpEscapesAreReadFromTheTemplateOnly(t *testing.T) {
+	e := newTestEditor(`C:\new`)
+	setSearch(t, e, SearchOptions{Query: `(.+)`, Replace: `[$1]`, Regexp: true})
+	e.ReplaceAll()
+	if got, want := e.Text(), `[C:\new]`; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
 func TestSearchInvalidRegexpIsReported(t *testing.T) {
 	e := newTestEditor("abc")
 	if err := e.SetSearch(SearchOptions{Query: "(unclosed", Regexp: true}); err == nil {

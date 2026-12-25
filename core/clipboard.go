@@ -43,6 +43,15 @@ type ClipboardCopySource interface {
 	CanClipboardCopy() bool
 }
 
+// ClipboardLineTarget is an optional companion to ClipboardTarget, for multi-line
+// text whose current line Copy and Cut take when nothing is selected
+// (editor.Editor). Both return the line with its line break; CutLine removes it.
+// "" means nothing was taken. A host calls them only while HasSelection is false.
+type ClipboardLineTarget interface {
+	CopyLine() string
+	CutLine() string
+}
+
 // ClipboardCopyText resolves a target's Copy operation. Ordinary text targets
 // retain their selection/refusal contract, including protected fields.
 func ClipboardCopyText(target ClipboardTarget) (string, bool) {

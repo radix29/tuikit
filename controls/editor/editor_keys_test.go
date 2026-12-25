@@ -28,6 +28,66 @@ func TestEditorPgDnKeepsTheGoalColumn(t *testing.T) {
 	}
 }
 
+// PgUp and PgDn scroll the view a page and keep the caret on its screen row.
+// Only the caret moved, so the first PgDn from the top scrolled one line. The
+// last page stays full, and the caret still goes on to the last line.
+func TestEditorPageKeysScrollByAPage(t *testing.T) {
+	type step struct {
+		key            tcell.Key
+		mod            tcell.ModMask
+		scroll, cursor int
+	}
+	const up, down = tcell.KeyPgUp, tcell.KeyPgDn
+	for _, tc := range []struct {
+		name           string
+		scroll, cursor int
+		steps          []step
+	}{
+		{"from the top", 0, 0, []step{{down, 0, 10, 10}, {down, 0, 20, 20}, {down, 0, 25, 30}, {down, 0, 25, 34}, {up, 0, 15, 24}, {up, 0, 5, 14}, {up, 0, 0, 4}, {up, 0, 0, 0}}},
+		{"mid-screen", 3, 7, []step{{down, 0, 13, 17}, {up, 0, 3, 7}}},
+		{"extending", 0, 2, []step{{down, tcell.ModShift, 10, 12}, {down, tcell.ModShift, 20, 22}}},
+		{"wheeled past the last page", 30, 31, []step{{down, 0, 30, 34}, {up, 0, 20, 24}}},
+		{"caret wheeled out of view", 20, 0, []step{{down, 0, 10, 10}}},
+	} {
+		for _, wrap := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/wrap=%v", tc.name, wrap), func(t *testing.T) {
+				// 35 screen rows either way: wrapped, seven lines of five rows each.
+				text := strings.TrimSuffix(strings.Repeat("aaaa\n", 35), "\n")
+				if wrap {
+					text = strings.TrimSuffix(strings.Repeat("aaaa bbbb cccc dddd eeee\n", 7), "\n")
+				}
+				e := newWrappedTestEditor(text, 5, 10)
+				e.SetWrapMode(wrap)
+				rowOf := func() int {
+					if !wrap {
+						return e.cursorRow
+					}
+					return visualIndexForCursor(e.buildVisualLines(e.wrapWidth()), e.cursorRow, e.cursorCol)
+				}
+				if n := e.scrollRows(); n != 35 {
+					t.Fatalf("precondition: %d rows, want 35", n)
+				}
+				if wrap {
+					vl := e.buildVisualLines(e.wrapWidth())[tc.cursor]
+					e.cursorRow, e.cursorCol = vl.row, vl.start
+				} else {
+					e.cursorRow = tc.cursor
+				}
+				e.scrollRow = tc.scroll
+				for i, st := range tc.steps {
+					e.HandleKey(tuikittest.Key(st.key, st.mod))
+					if e.scrollRow != st.scroll || rowOf() != st.cursor {
+						t.Fatalf("step %d: scroll %d, caret row %d; want %d, %d", i+1, e.scrollRow, rowOf(), st.scroll, st.cursor)
+					}
+					if e.HasSelection() != (st.mod != 0) {
+						t.Fatalf("step %d: HasSelection = %v", i+1, e.HasSelection())
+					}
+				}
+			})
+		}
+	}
+}
+
 // TestEditorRawDelDoesNotOpenCompletion: a terminal sending 0x7f decodes to a
 // Backspace key that keeps Str "\x7f", which would read as a typed character without
 // traitNotTyped and pop completion open on every Backspace.

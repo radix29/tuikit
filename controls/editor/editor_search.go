@@ -25,6 +25,8 @@ type SearchOptions struct {
 	// and `${name}` insert a group (`$0` the whole match) and `$$` a dollar sign.
 	// `$` and digits is always a group number (`$1_key` is group 1, then `_key`), and
 	// a reference to a group the pattern does not have stays as typed, as in .NET.
+	// There too `\n`, `\r` and `\r\n` are a line break, `\t` a tab and `\\` a
+	// backslash; a backslash before anything else stays as typed.
 	Replace   string
 	MatchCase bool
 	WholeWord bool
@@ -180,18 +182,31 @@ func (s *editorSearch) setReplacement(repl string) {
 	}
 }
 
-// dollarRef matches every `$` of a replacement with the reference it starts, if
-// any: an escape, a group number, a name, or either in braces.
-var dollarRef = regexp.MustCompile(`\$(?:\$|[0-9]+|\w+|\{\w+\})?`)
+// templateRef matches a replacement's backslash escapes, and every `$` with the
+// reference it starts, if any: an escape, a group number, a name, or either in
+// braces. One pattern for both, so that each `\\` is consumed before what follows
+// it is read: `\\n` is a backslash and an n.
+var templateRef = regexp.MustCompile(`\\[\\nrt]|\$(?:\$|[0-9]+|\w+|\{\w+\})?`)
 
 // expandTemplate rewrites a replacement for re.Expand, which on its own loses
 // text: it reads `$1_key` as a group named "1_key", and inserts nothing for a
 // group that does not exist. Known references get braces, so what follows cannot
-// join the name; every other `$` is escaped and stays as typed.
+// join the name; every other `$` is escaped and stays as typed. Backslash escapes,
+// which Expand does not know, become their character here; replaceMatches makes
+// the line breaks.
 func expandTemplate(re *regexp.Regexp, repl string) string {
-	return dollarRef.ReplaceAllStringFunc(repl, func(ref string) string {
-		if ref == "$$" {
+	return templateRef.ReplaceAllStringFunc(repl, func(ref string) string {
+		switch ref {
+		case "$$":
 			return ref
+		case `\n`:
+			return "\n"
+		case `\r`:
+			return "\r"
+		case `\t`:
+			return "\t"
+		case `\\`:
+			return `\`
 		}
 		name := strings.Trim(ref[1:], "{}")
 		// The group's own number, not the digits typed: Expand rejects leading zeros.
