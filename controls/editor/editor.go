@@ -261,6 +261,10 @@ type Editor struct {
 	wordStart         func(line []rune, col int) int
 	completionTrigger func(line []rune, col int) bool
 
+	// wordRune is the language's rule for a word picked whole; nil means
+	// core.IsWordRune (see SetWordRune).
+	wordRune func(r rune) bool
+
 	// lineComment is the language's line-comment prefix ToggleLineComments
 	// uses; empty disables it (see SetLineComment).
 	lineComment []rune
@@ -400,6 +404,10 @@ func (e *Editor) SetMarkInvisibles(v bool) { e.doc.setMarkInvisibles(v) }
 // and the segment holding its first column), so a widened editor neither
 // points past the end nor jumps to unrelated text. A visible focused caret
 // stays in view if relayout shrinks its text width.
+//
+// A caret in view, focused or not, also stays in view when the height shrinks,
+// as a host opening a pane below does: it was left hidden under the pane. One
+// already scrolled out of view stays out.
 func (e *Editor) SetBounds(x, y, w, h int) {
 	r := core.Rect{X: x, Y: y, W: w, H: h}
 	if r == e.rect {
@@ -416,6 +424,7 @@ func (e *Editor) SetBounds(x, y, w, h int) {
 			keepCaret = caretCol >= e.scrollCol && caretCol < e.scrollCol+oldWidth
 		}
 	}
+	caretInView := e.rect.W > 0 && e.caretRowInView()
 	topRow, topCol := -1, 0
 	if e.wrapMode && e.rect.W > 0 {
 		if vls := e.buildVisualLines(e.wrapWidth()); e.scrollRow >= 0 && e.scrollRow < len(vls) {
@@ -427,6 +436,9 @@ func (e *Editor) SetBounds(x, y, w, h int) {
 		e.scrollRow = visualIndexForCursor(e.buildVisualLines(e.wrapWidth()), topRow, topCol)
 	}
 	e.scrollRow = core.Clamp(e.scrollRow, 0, max(0, e.scrollRows()-1))
+	if caretInView && e.rect.W > 0 && e.contentH() > 0 {
+		e.ensureRowVisible()
+	}
 	newWidth := e.textWidth(e.doc.Len())
 	caretRowVisible := e.cursorRow >= e.scrollRow && e.cursorRow < e.scrollRow+e.contentH()
 	if !e.wrapMode && caretRowVisible && newWidth > e.resizeScrollWidth {
@@ -702,26 +714,34 @@ func (e *Editor) contentH() int {
 }
 
 func (e *Editor) ensureCursorVisible() {
-	contentH := e.contentH()
-	if e.wrapMode {
-		vls := e.buildVisualLines(e.wrapWidth())
-		vi := visualIndexForCursor(vls, e.cursorRow, e.cursorCol)
-		if vi < e.scrollRow {
-			e.scrollRow = vi
-		}
-		if vi >= e.scrollRow+contentH {
-			e.scrollRow = vi - contentH + 1
-		}
-		e.scrollRow = max(e.scrollRow, 0)
-		return
-	}
-	if e.cursorRow < e.scrollRow {
-		e.scrollRow = e.cursorRow
-	}
-	if e.cursorRow >= e.scrollRow+contentH {
-		e.scrollRow = e.cursorRow - contentH + 1
-	}
+	e.ensureRowVisible()
 	e.ensureColumnVisible()
+}
+
+// caretVisualRow is the caret's row in what scrollRow counts: visual rows
+// wrapped, logical lines otherwise.
+func (e *Editor) caretVisualRow() int {
+	if e.wrapMode {
+		return visualIndexForCursor(e.buildVisualLines(e.wrapWidth()), e.cursorRow, e.cursorCol)
+	}
+	return e.cursorRow
+}
+
+func (e *Editor) caretRowInView() bool {
+	row := e.caretVisualRow()
+	return row >= e.scrollRow && row < e.scrollRow+e.contentH()
+}
+
+// ensureRowVisible scrolls vertically, the least that shows the caret's row.
+func (e *Editor) ensureRowVisible() {
+	row, contentH := e.caretVisualRow(), e.contentH()
+	if row < e.scrollRow {
+		e.scrollRow = row
+	}
+	if row >= e.scrollRow+contentH {
+		e.scrollRow = row - contentH + 1
+	}
+	e.scrollRow = max(e.scrollRow, 0)
 }
 
 // insertRune inserts r at the cursor via setLine rather than edit when the line

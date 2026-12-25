@@ -115,7 +115,8 @@ func (e *Editor) DuplicateLines() {
 }
 
 // DeleteLines removes the current line (or every line spanned by the
-// selection). Any active selection collapses.
+// selection). Any active selection collapses. The caret keeps its column on the line
+// that moves up, as far as that line goes.
 func (e *Editor) DeleteLines() {
 	if e.readOnly {
 		return
@@ -124,6 +125,7 @@ func (e *Editor) DeleteLines() {
 		return // an empty document: nothing to delete, so no undo step
 	}
 	sr, er := e.affectedLineRange()
+	x := e.cursorDisplayCol()
 	e.pushUndoSpan(sr, er+1)
 	e.selecting, e.selBlock = false, false
 	var with [][]rune
@@ -131,7 +133,9 @@ func (e *Editor) DeleteLines() {
 		with = [][]rune{{}} // a document always keeps one line
 	}
 	e.doc.replaceRange(sr, er-sr+1, with)
-	e.cursorRow, e.cursorCol = sr, 0
+	e.cursorRow = min(sr, e.doc.Len()-1)
+	line := e.cursorLine()
+	e.cursorCol = min(e.doc.tabs.runeIndexAtColumn(line, x), len(line))
 	e.settleCursor()
 }
 

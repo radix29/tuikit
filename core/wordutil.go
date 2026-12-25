@@ -31,11 +31,14 @@ const (
 
 // clusterClass classifies the cluster starting at rune index s by its first
 // rune.
-func clusterClass(line []rune, s int) wordClass {
+func clusterClass(line []rune, s int) wordClass { return clusterClassBy(line, s, IsWordRune) }
+
+// clusterClassBy is clusterClass with isWord deciding what a word rune is.
+func clusterClassBy(line []rune, s int, isWord func(rune) bool) wordClass {
 	switch r := line[s]; {
 	case unicode.IsSpace(r):
 		return classSpace
-	case IsWordRune(r):
+	case isWord(r):
 		return classWord
 	default:
 		return classPunct
@@ -100,13 +103,19 @@ func WordBoundaryLeft(line []rune, col int) int {
 // immediately to its left; whitespace with no word to its left reports
 // ok == false.
 func WordBoundsAt(line []rune, col int) (start, end int, ok bool) {
+	return WordBoundsBy(line, col, IsWordRune)
+}
+
+// WordBoundsBy is WordBoundsAt with isWord deciding what a word rune is, for a
+// language whose names hold more than letters, digits and '_'.
+func WordBoundsBy(line []rune, col int, isWord func(rune) bool) (start, end int, ok bool) {
 	n := len(line)
 	i := Clamp(col, 0, n)
 	prev := classSpace
 	s := spaceAnchor(line, i)
 	for s < n {
 		e := NextGrapheme(line, s)
-		c := clusterClass(line, s)
+		c := clusterClassBy(line, s, isWord)
 		if c != classSpace && c != prev {
 			start = s
 		}
@@ -114,7 +123,7 @@ func WordBoundsAt(line []rune, col int) (start, end int, ok bool) {
 			if c == classSpace {
 				break
 			}
-			for e < n && clusterClass(line, e) == c {
+			for e < n && clusterClassBy(line, e, isWord) == c {
 				e = NextGrapheme(line, e)
 			}
 			return start, e, true

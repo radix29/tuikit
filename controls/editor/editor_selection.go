@@ -54,13 +54,31 @@ type wordSpan struct {
 	version         uint64
 }
 
+// SetWordRune sets which runes make up a word picked whole: by a double-click,
+// and by WordAtCursor. A language whose names hold '@' or '#' would otherwise
+// have them cut. Ctrl+arrow and the whole-word search keep core.IsWordRune. nil,
+// the default, is core.IsWordRune here too.
+func (e *Editor) SetWordRune(is func(r rune) bool) { e.wordRune = is }
+
+func (e *Editor) isWordRune(r rune) bool {
+	if e.wordRune != nil {
+		return e.wordRune(r)
+	}
+	return core.IsWordRune(r)
+}
+
+// wordBoundsAt is core.WordBoundsAt on line row, by the editor's word rule.
+func (e *Editor) wordBoundsAt(row, col int) (start, end int, ok bool) {
+	return core.WordBoundsBy(e.doc.Line(row), col, e.isWordRune)
+}
+
 // extendWordTo selects from the double-clicked word to (row, col), taking the
 // word under it whole: the clicked word stays selected whichever way the drag
 // goes, and a drag within it changes nothing.
 func (e *Editor) extendWordTo(row, col int) {
 	w := e.dragWord
 	before := row < w.row || (row == w.row && col < w.start)
-	if start, end, ok := core.WordBoundsAt(e.doc.Line(row), col); ok && col >= start && col < end {
+	if start, end, ok := e.wordBoundsAt(row, col); ok && col >= start && col < end {
 		if before {
 			col = start
 		} else {
@@ -85,7 +103,7 @@ func (e *Editor) extendWordTo(row, col int) {
 func (e *Editor) selectWordAt(row, col int) {
 	e.cursorRow, e.cursorCol = row, col
 	e.selBlock = false
-	start, end, ok := core.WordBoundsAt(e.doc.Line(row), col)
+	start, end, ok := e.wordBoundsAt(row, col)
 	e.selecting = true
 	if !ok {
 		e.selAnchorRow, e.selAnchorCol = row, col
