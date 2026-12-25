@@ -456,6 +456,10 @@ func (e *Editor) Bounds() core.Rect { return e.rect }
 // CursorPos returns the caret's line and rune column, both zero-based.
 func (e *Editor) CursorPos() (row, col int) { return e.cursorRow, e.cursorCol }
 
+// LineCount returns the number of document lines, at least 1: the bound of what
+// GoToLine takes.
+func (e *Editor) LineCount() int { return e.doc.Len() }
+
 // ScrollPos returns the topmost visible line and the horizontal scroll offset in
 // terminal columns; see CursorPos.
 func (e *Editor) ScrollPos() (row, col int) { return e.scrollRow, e.scrollCol }
