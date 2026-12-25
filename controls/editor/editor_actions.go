@@ -50,9 +50,9 @@ func (e *Editor) SelectAll() {
 }
 
 // SelectRange selects the stream from (anchorRow, anchorCol) to (row, col),
-// leaving the cursor at the second end and scrolled into view: what a host's
-// "select the statement at the cursor" command sets. Both ends are clamped to
-// the buffer. An open completion popup closes, as in settleCursor.
+// leaving the cursor at the second end and scrolled into view, with the first end
+// too when both fit: what a host's "select the statement at the cursor" command
+// sets. Both ends are clamped to the buffer. An open completion popup closes, as in settleCursor.
 func (e *Editor) SelectRange(anchorRow, anchorCol, row, col int) {
 	e.closeCompletion()
 	e.selecting = true
@@ -63,7 +63,7 @@ func (e *Editor) SelectRange(anchorRow, anchorCol, row, col int) {
 	e.cursorRow, e.cursorCol = row, col
 	e.clampCursor()
 	e.desiredCol = e.cursorDisplayCol()
-	e.ensureCursorVisible()
+	e.revealSelection(false)
 }
 
 // Undo and Redo expose the undo/redo stack to callers outside this package (the
@@ -265,14 +265,23 @@ func (e *Editor) leadingIndentForNewLine() string {
 }
 
 // IndentLines inserts e.indentWidth spaces at column 0 of the current line (or
-// every line spanned by the selection). An active selection is preserved, its
-// columns shifted right on whichever row(s) the anchor/cursor sit.
+// every line spanned by the selection). An active selection is preserved, its ends
+// moving with their text, except that one at column 0 stays there and takes in the
+// new indent: shifted past it, whole selected lines lost the first line's indent to
+// the next Cut or Copy. A caret with nothing selected stays on its character.
 func (e *Editor) IndentLines() {
 	if e.readOnly {
 		return
 	}
 	sr, er := e.affectedLineRange()
 	e.pushUndoSpan(sr, er+1)
+	hadSelection := e.HasSelection()
+	shift := func(col int) int {
+		if col == 0 && hadSelection {
+			return 0
+		}
+		return col + e.indentWidth
+	}
 	for r := sr; r <= er; r++ {
 		line := e.doc.Line(r)
 		nl := make([]rune, len(line)+e.indentWidth)
@@ -282,10 +291,10 @@ func (e *Editor) IndentLines() {
 		copy(nl[e.indentWidth:], line)
 		e.doc.setLine(r, nl)
 		if r == e.cursorRow {
-			e.cursorCol += e.indentWidth
+			e.cursorCol = shift(e.cursorCol)
 		}
 		if e.selecting && r == e.selAnchorRow {
-			e.selAnchorCol += e.indentWidth
+			e.selAnchorCol = shift(e.selAnchorCol)
 		}
 	}
 	e.settleCursor()

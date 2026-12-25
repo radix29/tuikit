@@ -332,7 +332,7 @@ func firstNonBlankLine(text string) string {
 		if nl := strings.IndexAny(text, "\r\n"); nl >= 0 {
 			line, rest = text[:nl], text[nl+1:]
 		}
-		if strings.TrimSpace(line) != "" {
+		if strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || isInvisible(r) }) != "" {
 			return line
 		}
 		text = rest
@@ -340,14 +340,21 @@ func firstNonBlankLine(text string) string {
 	return first
 }
 
+// isInvisible reports whether r is a character Paste drops for having no width
+// and no meaning in a one-line value: the byte order mark and the zero-width
+// space. U+200D is not one: emoji sequences are joined by it.
+func isInvisible(r rune) bool { return r == '\ufeff' || r == '\u200b' }
+
 // Paste inserts text at the cursor, replacing any selection. InputField is
 // single-line, so only the first non-blank line of text is used (leading blank
 // or whitespace-only lines are skipped). A TAB becomes one space
 // (what DrawTextLine shows for it) and every other control character is
 // dropped: typing cannot enter them, Draw skips them as zero-width, so kept
 // they rode along invisibly in the value — a grid row pasted into a server
-// name or a filter carried TABs the user could not see. A disabled field takes
-// nothing: it keeps its place in a focus ring, so Ctrl+V can reach it.
+// name or a filter carried TABs the user could not see. So are the characters
+// isInvisible names: a server name copied from a web page carried one and
+// failed to connect. A disabled field takes nothing: it keeps its place in a
+// focus ring, so Ctrl+V can reach it.
 func (f *InputField) Paste(text string) {
 	if f.disabled {
 		return
@@ -357,7 +364,7 @@ func (f *InputField) Paste(text string) {
 		switch {
 		case r == '\t':
 			return ' '
-		case unicode.IsControl(r):
+		case unicode.IsControl(r), isInvisible(r):
 			return -1
 		}
 		return r

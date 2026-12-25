@@ -53,7 +53,10 @@ func (p *PropertySheet) HandleKey(ev *tcell.EventKey) bool {
 	// Ctrl+Z of its own, and otherwise an undo in a job step's T-SQL box would
 	// revert the whole page. A read-only editor refuses the key (readOnlySafeKey),
 	// so a non-T-SQL step still reverts.
-	if ev.Key() == tcell.KeyCtrlZ {
+	//
+	// Ctrl+Shift+Z is the editor's redo, so it goes to the zone like any other key:
+	// with nothing left to redo it must not revert the page.
+	if ev.Key() == tcell.KeyCtrlZ && ev.Modifiers()&tcell.ModShift == 0 {
 		if p.zone == zoneForm && p.focusedRowHandles(ev) {
 			return true
 		}

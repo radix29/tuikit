@@ -122,7 +122,7 @@ func (e *Editor) SetSearch(opts SearchOptions) error {
 // it or strictly between its first and last rows changes nothing but the last
 // row's number, and anything else (an edit on the first or last row, which may
 // have moved the columns, or one changedSince can't describe) empties it. The
-// columns are never guessed: an uncertain scope replaces nothing. replaceMatch,
+// columns are never guessed: an uncertain scope replaces nothing. replaceMatches,
 // the one edit whose column effect is known, adjusts the scope itself.
 //
 // Called from scanMatches, so every Draw keeps the scope current and
@@ -150,38 +150,6 @@ func (e *Editor) syncScope() {
 	default:
 		s.selValid = false
 	}
-}
-
-// scopeAfterReplace moves an InSelection scope for replaceMatch's rewrite of m,
-// which syncScope can't do: it sees only that the row changed. extraRows is how
-// many rows the replacement added (a line break in it splits the row) and lastLen
-// the width in runes of its last row. A position at or past the match's end moves
-// with the text after it, which now starts lastLen runes into the last new row
-// (after startCol too, when no row was added); rows below shift by extraRows. The
-// caller has synced the scope to the version before the rewrite.
-func (s *editorSearch) scopeAfterReplace(m searchMatch, extraRows, lastLen int, ver uint64) {
-	if !s.selValid {
-		return
-	}
-	newEnd := lastLen
-	if extraRows == 0 {
-		newEnd += m.startCol
-	}
-	for _, p := range []struct{ row, col *int }{{&s.selStartRow, &s.selStartCol}, {&s.selEndRow, &s.selEndCol}} {
-		switch {
-		case *p.row > m.row:
-			*p.row += extraRows
-		case *p.row < m.row:
-		case *p.col >= m.endCol:
-			*p.row += extraRows
-			*p.col += newEnd - m.endCol
-		case *p.col > m.startCol:
-			// Inside the replaced text: no position in the new text corresponds.
-			s.selValid = false
-			return
-		}
-	}
-	s.scopeVer = ver
 }
 
 // SetReplacement changes the active search's Replace text and nothing else: the
@@ -616,9 +584,43 @@ func (e *Editor) selectMatch(m searchMatch) {
 	e.cursorRow, e.cursorCol = m.row, m.endCol
 	e.clampCursor()
 	e.desiredCol = e.cursorDisplayCol()
-	// ensureCursorVisible scrolls sideways too, which a match far along a long line
-	// needs: inside the viewport vertically, off it horizontally.
+	e.revealSelection(true)
+}
+
+// revealSelection scrolls the selection just made into view: both its ends where
+// they fit, on each axis by itself. Where they don't, startWins puts the start in
+// the first row or column (a search match, whose start says what was found) and
+// otherwise only the caret is kept in view. A selection already in view leaves the
+// view alone. Scrolling to the caret is not enough: with the view scrolled right, a
+// match further left ended with the caret in the first column and all of its text
+// hidden, as did a statement ending on a short line.
+func (e *Editor) revealSelection(startWins bool) {
 	e.ensureCursorVisible()
+	reveal := func(offset, lo, hi, size int) int {
+		switch {
+		case size <= 0 || (hi-lo > size && !startWins):
+			return offset
+		case hi-lo > size || lo < offset:
+			return lo
+		}
+		return max(offset, hi-size)
+	}
+	if e.wrapMode {
+		vls := e.buildVisualLines(e.wrapWidth())
+		first := visualIndexForCursor(vls, e.selAnchorRow, e.selAnchorCol)
+		last := visualIndexForCursor(vls, e.cursorRow, e.cursorCol)
+		e.scrollRow = reveal(e.scrollRow, min(first, last), max(first, last)+1, e.contentH())
+		return
+	}
+	e.scrollRow = reveal(e.scrollRow, min(e.selAnchorRow, e.cursorRow), max(e.selAnchorRow, e.cursorRow)+1, e.contentH())
+
+	// Each end is a whole cell, as in ensureColumnVisible: the caret's, and the
+	// character the selection starts on, which may be the rightmost of the two.
+	anchorLine := e.doc.Line(e.selAnchorRow)
+	a := e.doc.tabs.columnOfRune(anchorLine, e.selAnchorCol)
+	c := e.cursorDisplayCol()
+	hi := max(a+e.clusterWidthAt(anchorLine, e.selAnchorCol, a), c+e.cursorClusterWidth(c))
+	e.setScrollCol(reveal(e.scrollCol, min(a, c), hi, e.textWidth(e.doc.Len())))
 }
 
 // ReplaceCurrent replaces the selected match with the active search's Replace
@@ -644,7 +646,7 @@ func (e *Editor) ReplaceCurrent() bool {
 	// The step is that one row (a replacement with line breaks grows the span from
 	// inside, as undo allows): Replace/F3 down a large script is a held key.
 	e.pushUndoSpan(m.row, m.row+1)
-	e.replaceMatch(m, repl)
+	e.replaceMatches([]searchMatch{m}, []string{repl})
 	e.finalizeStep() // before FindNext moves the cursor off the edit
 	if !e.FindNext(1) {
 		// The last match: no selectMatch to re-anchor the goal column and scroll
@@ -655,7 +657,8 @@ func (e *Editor) ReplaceCurrent() bool {
 }
 
 // lineSubmatches is one line's text with its regexp matches, submatches included,
-// for expanding replacement templates.
+// for expanding replacement templates. replacementFor drops the matches it has
+// passed from locs.
 type lineSubmatches struct {
 	text       string
 	locs       [][]int // FindStringSubmatchIndex-shaped, byte offsets into text
@@ -664,12 +667,12 @@ type lineSubmatches struct {
 
 // submatchesOf scans line for replacementFor. Only a regexp search needs it; a
 // literal one returns the zero value without scanning.
-func (s *editorSearch) submatchesOf(line []rune) lineSubmatches {
+func (s *editorSearch) submatchesOf(line []rune) *lineSubmatches {
 	if !s.opts.Regexp {
-		return lineSubmatches{}
+		return new(lineSubmatches)
 	}
 	text := string(line)
-	return lineSubmatches{text: text, locs: s.lineMatchLocs(text, true), byteToRune: byteRuneIndex(text)}
+	return new(lineSubmatches{text: text, locs: s.lineMatchLocs(text, true), byteToRune: byteRuneIndex(text)})
 }
 
 // replacementFor returns the text that replaces m. A regexp template is expanded
@@ -677,18 +680,26 @@ func (s *editorSearch) submatchesOf(line []rune) lineSubmatches {
 // text cut out of it: there `\B`, `\b`, `^` and `$` see the cut's edges (`\Bing`
 // fails on "ing" alone, so Replace would count a replacement and change nothing),
 // and an alternative matching again inside the cut would be substituted twice.
-// line must be the row's text before any replacement on it: Replace All rewrites a
-// row right to left, and `$` or a trailing `\b` would see the already-replaced
-// tail. ok is false when m is not a match of line, so nothing is replaced.
-func (s *editorSearch) replacementFor(m searchMatch, line lineSubmatches) (repl string, ok bool) {
+// line must be the row's text before any replacement on it: `$` or a trailing
+// `\b` would see an already-replaced tail. ok is false when m is not a match of
+// line, so nothing is replaced.
+//
+// The matches of one line must be asked for in order: line.locs is walked along
+// with them, as searching it from its start for each made Replace All quadratic.
+func (s *editorSearch) replacementFor(m searchMatch, line *lineSubmatches) (repl string, ok bool) {
 	if !s.opts.Regexp {
 		return s.opts.Replace, true
 	}
-	for _, loc := range line.locs {
+	for len(line.locs) > 0 {
+		loc := line.locs[0]
 		start, end := loc[0], loc[1]
 		if line.byteToRune != nil {
 			start, end = line.byteToRune[start], line.byteToRune[end]
 		}
+		if start > m.startCol {
+			break
+		}
+		line.locs = line.locs[1:]
 		if start == m.startCol && end == m.endCol {
 			return string(s.re.ExpandString(nil, s.opts.Replace, line.text, loc)), true
 		}
@@ -696,48 +707,74 @@ func (s *editorSearch) replacementFor(m searchMatch, line lineSubmatches) (repl 
 	return "", false
 }
 
-// replaceMatch substitutes repl for m's text in place. A line break in repl
-// (\n, \r\n or \r) splits the row, as typing Enter would: the first piece joins the
-// row's head, the last its tail, and the pieces between become rows of their own.
-// The caller owns the undo step, whose span must cover m's row: ReplaceAll pushes
-// one for the whole run, so this must not push its own or Replace All would take
-// one Ctrl+Z per occurrence.
-func (e *Editor) replaceMatch(m searchMatch, repl string) {
-	line := e.doc.Line(m.row)
-	pieces := strings.Split(normalizeEOL(repl), "\n")
-	head, tail := line[:m.startCol], line[m.endCol:]
-
-	rows := runeLines(pieces)
-	last := len(rows) - 1
-	lastLen := len(rows[last])
-	rows[0] = slices.Concat(head, rows[0])
-	rows[last] = slices.Concat(rows[last], tail)
-
-	e.syncScope()
-	if last == 0 {
-		e.doc.setLine(m.row, rows[0])
-	} else {
-		e.doc.replaceRange(m.row, 1, rows)
+// replaceMatches substitutes repls[i] for the text of targets[i], and leaves the
+// cursor after the first of them. targets must not be empty, must be in
+// scanMatches' order, and must come from it with no edit since, each inside the
+// scope (matchInScope). A line break in a replacement (\n, \r\n or \r) splits the
+// row, as typing Enter would.
+//
+// Each row is built once from its pieces and all go in with one mutation:
+// rewriting the row per match took 5 s for 20,000 matches on one long line, on
+// the UI goroutine.
+//
+// The caller owns the undo step, whose span must cover the targets' rows.
+func (e *Editor) replaceMatches(targets []searchMatch, repls []string) {
+	first, last := targets[0], targets[len(targets)-1]
+	n := last.row + 1 - first.row
+	with := make([][]rune, 0, n)
+	inserted := make([]textSpan, 0, len(targets))
+	for row := first.row; row <= last.row; row++ {
+		line := e.doc.Line(row)
+		i := len(inserted) // the next target
+		if targets[i].row != row {
+			with = append(with, line)
+			continue
+		}
+		// A fresh slice: line may be held by an undo step.
+		cur, from := make([]rune, 0, len(line)), 0
+		for ; i < len(targets) && targets[i].row == row; i++ {
+			cur = append(cur, line[from:targets[i].startCol]...)
+			from = targets[i].endCol
+			span := textSpan{row: first.row + len(with), col: len(cur)}
+			for j, piece := range strings.Split(normalizeEOL(repls[i]), "\n") {
+				if j > 0 {
+					with = append(with, cur)
+					cur = []rune{}
+				}
+				cur = append(cur, []rune(piece)...)
+			}
+			span.endRow, span.endCol = first.row+len(with), len(cur)
+			inserted = append(inserted, span)
+		}
+		with = append(with, append(cur, line[from:]...))
 	}
-	if last == 0 {
-		lastLen = e.expandInserted(m.row, m.startCol, m.row, m.startCol+lastLen) - m.startCol
+	extraRows := len(with) - n
+	if len(with) == 1 {
+		e.doc.setLine(first.row, with[0]) // keeps the cached widths of the rows below
 	} else {
-		lastLen = e.expandInserted(m.row, m.startCol, m.row+last, lastLen)
+		e.doc.replaceRange(first.row, n, with)
 	}
-	e.search.scopeAfterReplace(m, last, lastLen, e.doc.Version())
+	e.expandInserted(inserted)
+
+	// The scope, which syncScope can't follow: it sees only that rows changed. Its
+	// start is at or before the first target and stays; its end is at or past the
+	// last one's and moves with the text after it.
+	if s := &e.search; s.selValid {
+		if s.selEndRow == last.row {
+			s.selEndCol += inserted[len(inserted)-1].endCol - last.endCol
+		}
+		s.selEndRow += extraRows
+		s.scopeVer = e.doc.Version()
+	}
 
 	e.selecting, e.selBlock = false, false
-	e.cursorRow, e.cursorCol = m.row+last, lastLen
-	if last == 0 {
-		e.cursorCol += m.startCol
-	}
+	e.cursorRow, e.cursorCol = inserted[0].endRow, inserted[0].endCol
 	e.clampCursor()
 }
 
 // ReplaceAll replaces every match in the document (under InSelection with a
 // selection active at SetSearch time, every match inside it) and returns how many
-// it replaced. The whole run is one undo step, and each line is rewritten
-// right-to-left so replacing one match doesn't shift later offsets on that line.
+// it replaced. The whole run is one undo step.
 func (e *Editor) ReplaceAll() int {
 	if e.readOnly || e.search.re == nil {
 		return 0
@@ -752,7 +789,7 @@ func (e *Editor) ReplaceAll() int {
 	// Every replacement is worked out before the first is made, so each expands
 	// against its row as it was (replacementFor).
 	repls := make([]string, 0, len(targets))
-	lineRow, line := -1, lineSubmatches{}
+	lineRow, line := -1, (*lineSubmatches)(nil)
 	for _, m := range targets {
 		if m.row != lineRow {
 			lineRow, line = m.row, e.search.submatchesOf(e.doc.Line(m.row))
@@ -766,13 +803,8 @@ func (e *Editor) ReplaceAll() int {
 	if len(targets) == 0 {
 		return 0
 	}
-	// targets is sorted by row (scanMatches' order, filtered), and replaceMatch
-	// rewrites only its own row, adding rows below it at most, which the
-	// right-to-left walk never revisits.
 	e.pushUndoSpan(targets[0].row, targets[len(targets)-1].row+1)
-	for i, target := range slices.Backward(targets) {
-		e.replaceMatch(target, repls[i])
-	}
+	e.replaceMatches(targets, repls)
 	e.search.found = false
 	e.settleCursor()
 	return len(targets)

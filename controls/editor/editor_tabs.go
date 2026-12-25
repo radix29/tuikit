@@ -27,31 +27,48 @@ type DataSpans func(doc *Document, row int) []LineSpan
 // Call it before SetText, as SetIndentWidth: text already in the editor stays.
 func (e *Editor) SetTabExpansion(data DataSpans) { e.dataSpans = data }
 
-// expandTabsIn returns line row of doc with the code tabs among runes [lo, hi)
-// replaced by the indent width's spaces, and where hi moved to. The line itself
-// is returned, not a copy, when there is nothing to replace.
-func (e *Editor) expandTabsIn(doc *Document, row, lo, hi int) ([]rune, int) {
+// textSpan is a stretch of the document's text, from (row, col) up to (endRow,
+// endCol).
+type textSpan struct{ row, col, endRow, endCol int }
+
+// colRange is the runes [lo, hi) of one line.
+type colRange struct{ lo, hi int }
+
+// expandTabsIn returns line row of doc with the code tabs in ranges, which are in
+// order and don't overlap, replaced by the indent width's spaces, and whether
+// there were any. Each range's hi (not its lo) is moved to where it is in the
+// result. The line itself is returned, not a copy, when there is nothing to
+// replace.
+func (e *Editor) expandTabsIn(doc *Document, row int, ranges []colRange) (nl []rune, changed bool) {
 	line := doc.Line(row)
-	if e.dataSpans == nil || !slices.Contains(line[lo:hi], '\t') {
-		return line, hi
+	if e.dataSpans == nil || !slices.ContainsFunc(ranges, func(r colRange) bool {
+		return slices.Contains(line[r.lo:r.hi], '\t')
+	}) {
+		return line, false
 	}
 	spans := e.dataSpans(doc, row)
-	nl := make([]rune, 0, len(line)+e.indentWidth)
-	end := hi
+	nl = make([]rune, 0, len(line)+e.indentWidth)
 	for i, r := range line {
 		for len(spans) > 0 && i >= spans[0].Start+spans[0].Len {
 			spans = spans[1:]
 		}
-		if r != '\t' || i < lo || i >= hi || (len(spans) > 0 && i >= spans[0].Start) {
+		for len(ranges) > 0 && i >= ranges[0].hi {
+			ranges[0].hi = len(nl)
+			ranges = ranges[1:]
+		}
+		if r != '\t' || len(ranges) == 0 || i < ranges[0].lo || (len(spans) > 0 && i >= spans[0].Start) {
 			nl = append(nl, r)
 			continue
 		}
 		for range e.indentWidth {
 			nl = append(nl, ' ')
 		}
-		end += e.indentWidth - 1
+		changed = true
 	}
-	return nl, end
+	for i := range ranges {
+		ranges[i].hi = len(nl) // they end with the line
+	}
+	return nl, changed
 }
 
 // expandNewLines expands the code tabs of lines, which are about to replace the
@@ -66,45 +83,66 @@ func (e *Editor) expandNewLines(row int, lines [][]rune) {
 	doc := newDocument()
 	doc.setLines(slices.Concat(e.doc.Lines()[:row], lines))
 	for i := range lines {
-		lines[i], _ = e.expandTabsIn(doc, row+i, 0, len(lines[i]))
+		lines[i], _ = e.expandTabsIn(doc, row+i, []colRange{{0, len(lines[i])}})
 	}
 }
 
-// expandInserted expands the code tabs of text just inserted from (row, col) to
-// (endRow, endCol), and returns the column its end moved to. The caller's undo
-// step must cover those rows.
-func (e *Editor) expandInserted(row, col, endRow, endCol int) int {
+// expandInserted expands the code tabs of the text just inserted at spans, which
+// are in order and don't overlap, and moves each span's end (not its start) to
+// where it is afterwards. The caller's undo step must cover their rows.
+func (e *Editor) expandInserted(spans []textSpan) {
 	if e.dataSpans == nil {
-		return endCol
+		return
 	}
 	// All worked out before the first is stored, so the lexer states dataSpans
 	// reads are computed once.
-	with := make([][]rune, endRow-row+1)
+	top := spans[0].row
+	with := slices.Clone(e.doc.Lines()[top : spans[len(spans)-1].endRow+1])
 	changed := false
-	for i := range with {
-		line := e.doc.Line(row + i)
-		lo, hi := 0, len(line)
-		if i == 0 {
-			lo = col
+	var ranges []colRange
+	for i, line := range with {
+		row := top + i
+		for spans[0].endRow < row {
+			spans = spans[1:]
 		}
-		if row+i == endRow {
-			hi = endCol
+		ranges = ranges[:0]
+		for _, s := range spans {
+			if s.row > row {
+				break
+			}
+			r := colRange{0, len(line)}
+			if s.row == row {
+				r.lo = s.col
+			}
+			if s.endRow == row {
+				r.hi = s.endCol
+			}
+			ranges = append(ranges, r)
 		}
-		nl, end := e.expandTabsIn(e.doc, row+i, lo, hi)
+		nl, ch := e.expandTabsIn(e.doc, row, ranges)
 		with[i] = nl
-		changed = changed || end != hi || !slices.Equal(nl, line)
-		if row+i == endRow {
-			endCol = end
+		changed = changed || ch
+		for j, r := range ranges {
+			if spans[j].endRow == row {
+				spans[j].endCol = r.hi
+			}
 		}
 	}
 	switch {
 	case !changed:
 	case len(with) == 1:
-		e.doc.setLine(row, with[0])
+		e.doc.setLine(top, with[0])
 	default:
-		e.doc.replaceRange(row, len(with), with)
+		e.doc.replaceRange(top, len(with), with)
 	}
-	return endCol
+}
+
+// expandInsertedAt is expandInserted for one stretch of text, and returns the
+// column its end moved to.
+func (e *Editor) expandInsertedAt(row, col, endRow, endCol int) int {
+	span := []textSpan{{row, col, endRow, endCol}}
+	e.expandInserted(span)
+	return span[0].endCol
 }
 
 // tabCols is how many columns a tab in the text takes. Its methods are core's

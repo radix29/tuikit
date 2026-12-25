@@ -198,6 +198,15 @@ func (e *Editor) selectionRangeForLine(lineIdx int) (startCol, endCol int, ok bo
 	return start, end, true
 }
 
+// blockClip is the text most recently copied out of a block (column) selection,
+// in any Editor. Paste compares its argument against it to tell a block copy that
+// round-tripped through the OS clipboard from ordinary multi-line text, pasting it
+// back rectangularly. Cleared by reading a non-block selection of the same text.
+// Shared, as the clipboard is: kept per Editor, a column copied in one query tab
+// pasted as plain lines in another. Package-level state with no lock, like
+// defaultIndentWidth: UI goroutine only.
+var blockClip string
+
 // SelectedText returns the selected text, or "" if none. For a block (column)
 // selection each affected row's slice (blockRuneRange) is joined with "\n", as for a
 // linear multi-line selection. It also records a block selection's text in
@@ -223,15 +232,15 @@ func (e *Editor) SelectedText() string {
 			lo, hi := e.blockRuneRange(r, loX, hiX)
 			sb.WriteString(string(e.doc.Line(r)[lo:hi]))
 		}
-		e.blockClip = sb.String()
-		return e.blockClip
+		blockClip = sb.String()
+		return blockClip
 	}
 	text := e.streamText()
 	// Forgotten only when this text is the same: a host reads the selection for
 	// more than copying (running it), and dropping the mark for any other text made
 	// the block still on the clipboard paste as plain lines.
-	if text == e.blockClip {
-		e.blockClip = ""
+	if text == blockClip {
+		blockClip = ""
 	}
 	return text
 }
@@ -345,8 +354,8 @@ func (e *Editor) Cut() string {
 // A single line pasted into a block (column) selection spanning several rows goes
 // into every one of them, as typing it would and as SSMS does.
 //
-// Text from this editor's own block (column) selection goes back in as a block,
-// one line per row at the cursor's column (see blockPaste). A block copy is
+// Text from a block (column) selection, in this editor or another, goes in as a
+// block, one line per row at the cursor's column (see blockPaste). A block copy is
 // unmarked once it reaches the OS clipboard, so the only way to recognise it is the
 // text matching blockClip.
 func (e *Editor) Paste(text string) {
@@ -367,7 +376,7 @@ func (e *Editor) Paste(text string) {
 		}
 		return
 	}
-	if e.blockClip != "" && text == e.blockClip {
+	if blockClip != "" && text == blockClip {
 		e.pushUndoSpan(e.blockPasteSpan(text))
 		e.blockPaste(text)
 		e.settleCursor()
@@ -422,5 +431,5 @@ func (e *Editor) insertText(parts []string) {
 	row, col := e.cursorRow, e.cursorCol
 	e.doc.replaceRange(row, 1, with)
 	e.cursorRow += last
-	e.cursorCol = e.expandInserted(row, col, e.cursorRow, endCol)
+	e.cursorCol = e.expandInsertedAt(row, col, e.cursorRow, endCol)
 }

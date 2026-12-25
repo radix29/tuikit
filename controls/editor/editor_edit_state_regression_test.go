@@ -137,6 +137,30 @@ func TestEditorBlockPasteSurvivesReadingAnotherSelection(t *testing.T) {
 	}
 }
 
+// A block copied in one editor pastes as a block in another (two query tabs),
+// and a plain copy of the same text made in any editor since pastes as lines.
+func TestEditorBlockCopyPastesAsBlockInAnotherEditor(t *testing.T) {
+	// All built before the copy: newTestEditor forgets it.
+	src, dst, plain := newTestEditor("ab\ncd"), newTestEditor("12\n34"), newTestEditor("a\nc")
+	press(src, tcell.KeyDown, tcell.ModAlt|tcell.ModShift)
+	press(src, tcell.KeyRight, tcell.ModAlt|tcell.ModShift)
+	clip := src.SelectedText()
+	if clip != "a\nc" {
+		t.Fatalf("setup: block copy %q", clip)
+	}
+	dst.Paste(clip)
+	if got := dst.Text(); got != "a12\nc34" {
+		t.Errorf("Text() = %q, want the block pasted as a column", got)
+	}
+
+	plain.SelectAll()
+	dst.SetText("12\n34")
+	dst.Paste(plain.SelectedText())
+	if got := dst.Text(); got != "a\nc12\n34" {
+		t.Errorf("Text() = %q, want lines", got)
+	}
+}
+
 // A single line pasted into a multi-row block goes into every row, replacing the
 // block's contents and padding short rows, as one undo step; the block stays
 // armed, so typing carries on after it.
@@ -152,7 +176,7 @@ func TestEditorSingleLinePasteFillsBlockRows(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			e := newTestEditor(tc.text)
 			if tc.name == "own one-row block copy" {
-				e.blockClip = "XY"
+				blockClip = "XY"
 			}
 			press(e, tcell.KeyDown, tcell.ModAlt|tcell.ModShift)
 			press(e, tcell.KeyDown, tcell.ModAlt|tcell.ModShift)

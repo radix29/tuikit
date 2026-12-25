@@ -132,3 +132,48 @@ func TestSelectAllClosesCompletion(t *testing.T) {
 		}
 	}
 }
+
+// Tab over whole selected lines keeps the first line's new indent selected:
+// shifted past it, Ctrl+X left the spaces behind and the paste put line 1 back
+// unindented.
+func TestIndentLinesKeepsIndentSelected(t *testing.T) {
+	const text = "a\nb\nc"
+	for _, tc := range []struct {
+		name                   string
+		anchorRow, row         int
+		anchorCol, col         int
+		wantSelected, afterCut string
+	}{
+		{"forwards", 0, 2, 0, 0, "    a\n    b\n", "c"},
+		{"backwards", 2, 0, 0, 0, "    a\n    b\n", "c"},
+		{"from inside the text", 0, 1, 1, 1, "\n    b", "    a\nc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor(text)
+			e.SelectRange(tc.anchorRow, tc.anchorCol, tc.row, tc.col)
+			e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModNone))
+			if got, want := e.Text(), "    a\n    b\nc"; got != want {
+				t.Fatalf("text = %q, want %q", got, want)
+			}
+			if got := e.SelectedText(); got != tc.wantSelected {
+				t.Fatalf("SelectedText() = %q, want %q", got, tc.wantSelected)
+			}
+			e.Cut()
+			if got := e.Text(); got != tc.afterCut {
+				t.Fatalf("after cut text = %q, want %q", got, tc.afterCut)
+			}
+		})
+	}
+}
+
+// With nothing selected, the caret moves with its character, at column 0 too.
+func TestIndentLinesCaretStaysOnItsText(t *testing.T) {
+	for _, col := range []int{0, 1} {
+		e := newTestEditor("ab")
+		e.cursorCol = col
+		e.IndentLines()
+		if e.cursorCol != col+4 {
+			t.Errorf("caret at %d moved to %d, want %d", col, e.cursorCol, col+4)
+		}
+	}
+}

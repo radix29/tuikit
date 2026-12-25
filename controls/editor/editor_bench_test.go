@@ -255,3 +255,36 @@ func BenchmarkEditorSelectAllText20k(b *testing.B) {
 		_ = e.SelectedText()
 	}
 }
+
+// BenchmarkEditorReplaceAllLongLine is 20,000 matches on one line, as in a JSON
+// document. Rewriting the line once per match took 5 s.
+func BenchmarkEditorReplaceAllLongLine(b *testing.B) {
+	text := strings.Repeat(`{"id": 1, "x":	2}, `, 20000)
+	for _, bc := range []struct {
+		name string
+		opts SearchOptions
+	}{
+		{"literal", SearchOptions{Query: "id", Replace: "key"}},
+		{"wholeword", SearchOptions{Query: "id", Replace: "key", WholeWord: true}},
+		{"regexp", SearchOptions{Query: `"(id)"`, Replace: "[$1]", Regexp: true}},
+		{"tabs", SearchOptions{Query: "id", Replace: "\tkey"}},
+		{"linebreak", SearchOptions{Query: "id", Replace: "\n\tkey"}},
+	} {
+		b.Run(bc.name, func(b *testing.B) {
+			for b.Loop() {
+				b.StopTimer()
+				e := NewEditor(nil)
+				e.SetTabExpansion(quotedSpans)
+				e.SetText(text)
+				e.SetBounds(0, 0, 100, 40)
+				if err := e.SetSearch(bc.opts); err != nil {
+					b.Fatal(err)
+				}
+				b.StartTimer()
+				if n := e.ReplaceAll(); n != 20000 {
+					b.Fatalf("replaced %d", n)
+				}
+			}
+		})
+	}
+}

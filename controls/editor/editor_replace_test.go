@@ -1,6 +1,7 @@
 package editor
 
 import (
+	"math/rand/v2"
 	"strings"
 	"testing"
 
@@ -204,5 +205,131 @@ func TestReplaceWithLineBreakInSelection(t *testing.T) {
 	e.undo()
 	if got := e.Text(); got != "a a\na a\nz" {
 		t.Fatalf("undo left %q", got)
+	}
+}
+
+// replaceAllOneByOne is ReplaceAll making each replacement by itself, last to
+// first: slow on a long line, and too simple to get wrong.
+func replaceAllOneByOne(e *Editor) int {
+	var targets []searchMatch
+	var repls []string
+	for _, m := range e.scanMatches() {
+		if !e.matchInScope(m) {
+			continue
+		}
+		repl, ok := e.search.replacementFor(m, e.search.submatchesOf(e.doc.Line(m.row)))
+		if ok {
+			targets, repls = append(targets, m), append(repls, repl)
+		}
+	}
+	if len(targets) == 0 {
+		return 0
+	}
+	e.pushUndoSpan(targets[0].row, targets[len(targets)-1].row+1)
+	for i := len(targets) - 1; i >= 0; i-- {
+		e.replaceMatches(targets[i:i+1], repls[i:i+1])
+	}
+	e.search.found = false
+	e.settleCursor()
+	return len(targets)
+}
+
+// TestReplaceAllEqualsOneByOne: building each row once leaves the text, caret,
+// scope and undo step that replacing the matches one at a time does.
+func TestReplaceAllEqualsOneByOne(t *testing.T) {
+	rng := rand.New(rand.NewPCG(1, 2))
+	pick := func(from []string) string { return from[rng.IntN(len(from))] }
+	replaced := 0
+	for range 20000 {
+		var sb strings.Builder
+		for range rng.IntN(30) {
+			sb.WriteString(pick([]string{"a", "a", "b", "é", "世", " ", "\t", "'", "\n"}))
+		}
+		opts := SearchOptions{
+			Query:       pick([]string{"a", "b", "aa", "é", "\t"}),
+			Replace:     pick([]string{"", "x", "a", "\t", "é\t世", "p\nq", "\n", "\t\r\n\t", "$0"}),
+			MatchCase:   rng.IntN(2) == 0,
+			WholeWord:   rng.IntN(3) == 0,
+			InSelection: rng.IntN(2) == 0,
+		}
+		if rng.IntN(2) == 0 {
+			opts.Regexp = true
+			opts.Query = pick([]string{"a", "(a)(b)?", "a+", "a*", "^a|b", "a$|a", `\Ba`, "[^']"})
+			opts.Replace = pick([]string{"", "[$0]", "$2\t$1", "$1\n\t$1", "x"})
+		}
+		var es [2]*Editor
+		for i := range es {
+			es[i] = tabEditor(sb.String())
+		}
+		row, endRow := rng.IntN(es[0].doc.Len()), rng.IntN(es[0].doc.Len())
+		col, endCol := rng.IntN(len(es[0].doc.Line(row))+1), rng.IntN(len(es[0].doc.Line(endRow))+1)
+		for _, e := range es {
+			e.SelectRange(row, col, endRow, endCol)
+			setSearch(t, e, opts)
+		}
+		before := es[0].Text()
+		n, want := es[0].ReplaceAll(), replaceAllOneByOne(es[1])
+		replaced += n
+		type state struct {
+			n, row, col                      int
+			text                             string
+			scope                            bool
+			startRow, startCol, erow, ecol   int
+			selecting                        bool
+			undoSteps, afterRow, afterColumn int
+		}
+		stateOf := func(e *Editor, n int) state {
+			s := &e.search
+			st := state{n: n, row: e.cursorRow, col: e.cursorCol, text: e.Text(), scope: s.selValid,
+				startRow: s.selStartRow, startCol: s.selStartCol, erow: s.selEndRow, ecol: s.selEndCol,
+				selecting: e.selecting, undoSteps: len(e.undoStack)}
+			if n > 0 {
+				st.afterRow, st.afterColumn = e.undoStack[0].afterRow, e.undoStack[0].afterCol
+			}
+			return st
+		}
+		if got, want := stateOf(es[0], n), stateOf(es[1], want); got != want {
+			t.Fatalf("%q, %+v, selection %d:%d-%d:%d\n got %+v\nwant %+v",
+				before, opts, row, col, endRow, endCol, got, want)
+		}
+		after := es[0].Text()
+		if n > 0 {
+			es[0].undo()
+			if got := es[0].Text(); got != before {
+				t.Fatalf("%q, %+v: undo left %q", before, opts, got)
+			}
+			es[0].redo()
+			if got := es[0].Text(); got != after {
+				t.Fatalf("%q, %+v: redo left %q, want %q", before, opts, got, after)
+			}
+		}
+	}
+	if replaced < 10000 {
+		t.Fatalf("only %d replacements made: the input no longer tests anything", replaced)
+	}
+}
+
+// TestReplaceAllReadsTabsInTheResult: whether a replacement's tab is code is
+// decided by the text Replace All leaves, not by one with some matches still to
+// be replaced: here the first quote opens a literal and the second closes it.
+func TestReplaceAllReadsTabsInTheResult(t *testing.T) {
+	e := tabEditor("x x")
+	setSearch(t, e, SearchOptions{Query: "x", Replace: "'\t"})
+	e.ReplaceAll()
+	if got, want := e.Text(), "'\t '    "; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
+	}
+}
+
+// TestReplacedRowsDoNotShareText: rows made by a replacement's line breaks are
+// each their own slice, as some edits rewrite a line in place.
+func TestReplacedRowsDoNotShareText(t *testing.T) {
+	e := newTestEditor("a a")
+	setSearch(t, e, SearchOptions{Query: "a", Replace: "\nmid\n"})
+	e.ReplaceAll()
+	e.SelectRange(1, 0, 1, 3)
+	e.UppercaseSelection()
+	if got, want := e.Text(), "\nMID\n \nmid\n"; got != want {
+		t.Fatalf("text = %q, want %q", got, want)
 	}
 }

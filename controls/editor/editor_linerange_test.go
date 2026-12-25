@@ -58,8 +58,8 @@ func TestLineActionsExcludeRowAColumnZeroSelectionEndsOn(t *testing.T) {
 		{
 			name: "indent", text: "a\nb\nc\nd", top: 0, bot: 2,
 			act: (*Editor).IndentLines,
-			fwd: want{text: "    a\n    b\nc\nd", sel: true, anchor: pos{0, 4}, cursor: pos{2, 0}, selected: "a\n    b\n"},
-			bwd: want{text: "    a\n    b\nc\nd", sel: true, anchor: pos{2, 0}, cursor: pos{0, 4}, selected: "a\n    b\n"},
+			fwd: want{text: "    a\n    b\nc\nd", sel: true, anchor: pos{0, 0}, cursor: pos{2, 0}, selected: "    a\n    b\n"},
+			bwd: want{text: "    a\n    b\nc\nd", sel: true, anchor: pos{2, 0}, cursor: pos{0, 0}, selected: "    a\n    b\n"},
 		},
 		{
 			name: "dedent", text: "    a\n    b\n    c\nd", top: 0, bot: 2,

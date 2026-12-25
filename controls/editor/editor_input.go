@@ -162,7 +162,7 @@ var editorKeys = map[tcell.Key]keyBinding{
 	// Backtab always implies Shift.
 	tcell.KeyBacktab: {func(e *Editor, _ keyCtx) keyOutcome { e.DedentLines(); return keyKeptSelection }, 0},
 
-	tcell.KeyCtrlZ: {func(e *Editor, _ keyCtx) keyOutcome { e.undo(); return keyActed }, traitNotTyped},
+	tcell.KeyCtrlZ: {(*Editor).keyUndo, traitNotTyped},
 	tcell.KeyCtrlY: {func(e *Editor, _ keyCtx) keyOutcome { e.redo(); return keyActed }, traitNotTyped},
 	tcell.KeyCtrlD: {func(e *Editor, _ keyCtx) keyOutcome { e.DuplicateLines(); return keyActed }, 0},
 	tcell.KeyCtrlL: {func(e *Editor, _ keyCtx) keyOutcome { e.DeleteLines(); return keyActed }, 0},
@@ -170,6 +170,16 @@ var editorKeys = map[tcell.Key]keyBinding{
 	// Defensive: tcell v3 doesn't surface the 0x1F byte as KeyUS (see keyText),
 	// but a protocol that did would still toggle comments.
 	tcell.KeyUS: {func(e *Editor, _ keyCtx) keyOutcome { return e.keyToggleComment() }, 0},
+}
+
+// keyUndo is Ctrl+Z, and redo as Ctrl+Shift+Z on terminals that report the Shift.
+func (e *Editor) keyUndo(k keyCtx) keyOutcome {
+	if k.shift {
+		e.redo()
+	} else {
+		e.undo()
+	}
+	return keyActed
 }
 
 // keyBindingFor is ev's row in editorKeys, or keyText for a key absent there.

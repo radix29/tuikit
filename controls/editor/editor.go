@@ -184,12 +184,6 @@ type Editor struct {
 	// drag extends from it by whole words (dragText).
 	dragWord wordSpan
 
-	// blockClip is the text most recently copied out of a block (column) selection.
-	// Paste compares its argument against it to tell a block copy that round-tripped
-	// through the OS clipboard from ordinary multi-line text, pasting it back
-	// rectangularly. Cleared by reading a non-block selection of the same text.
-	blockClip string
-
 	// gesture is the zone the held Button1 press began in (see editorZone): every
 	// event until the release goes to it, wherever the pointer drifts, so a text
 	// selection never turns into a scrollbar drag and a thumb keeps following the
@@ -661,8 +655,13 @@ func (e *Editor) cursorDisplayCol() int {
 }
 
 func (e *Editor) cursorClusterWidth(col int) int {
-	line := e.cursorLine()
-	if e.cursorCol >= len(line) {
+	return e.clusterWidthAt(e.cursorLine(), e.cursorCol, col)
+}
+
+// clusterWidthAt is how many columns a caret at rune i of line, display column
+// col, covers: its cluster's width, or one past the line's end.
+func (e *Editor) clusterWidthAt(line []rune, i, col int) int {
+	if i >= len(line) {
 		return 1
 	}
 	start := e.doc.tabs.runeIndexAtColumn(line, col)

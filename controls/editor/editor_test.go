@@ -12,7 +12,10 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+// newTestEditor also forgets any block copy: blockClip is shared by every Editor,
+// so one an earlier test left would decide how this test's Paste goes in.
 func newTestEditor(text string) *Editor {
+	blockClip = ""
 	e := NewEditor(nil)
 	e.SetText(text)
 	return e
@@ -180,8 +183,8 @@ func TestEditorIndentDedentMultiLineSelection(t *testing.T) {
 	if !e.HasSelection() {
 		t.Fatal("Tab (indent): expected selection to be preserved")
 	}
-	if e.selAnchorCol != 4 || e.cursorCol != 7 {
-		t.Fatalf("Tab (indent): selAnchorCol=%d cursorCol=%d, want 4,7", e.selAnchorCol, e.cursorCol)
+	if e.selAnchorCol != 0 || e.cursorCol != 7 {
+		t.Fatalf("Tab (indent): selAnchorCol=%d cursorCol=%d, want 0,7", e.selAnchorCol, e.cursorCol)
 	}
 
 	e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModShift))
@@ -741,17 +744,17 @@ func TestEditorUndoRestoresEveryEditPath(t *testing.T) {
 			e.Cut()
 		}},
 		{"block paste", func(e *Editor) {
-			e.blockClip = "ab\ncd"
+			blockClip = "ab\ncd"
 			e.cursorRow, e.cursorCol = 1, 3
 			e.Paste("ab\ncd")
 		}},
 		{"block paste over a selection", func(e *Editor) {
-			e.blockClip = "ab\ncd\nef"
+			blockClip = "ab\ncd\nef"
 			selectRows(e, 1, 2)
 			e.Paste("ab\ncd\nef")
 		}},
 		{"block paste running past the end", func(e *Editor) {
-			e.blockClip = "1\n2\n3\n4"
+			blockClip = "1\n2\n3\n4"
 			e.cursorRow, e.cursorCol = 3, 2
 			e.Paste("1\n2\n3\n4")
 		}},
