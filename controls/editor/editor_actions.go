@@ -285,7 +285,8 @@ func (e *Editor) indentCols(line []rune) int {
 // IndentLines indents the current line (or every line spanned by the selection)
 // with spaces at column 0. The first line with text on it goes to the next indent
 // stop, and the others move by as much: snapped each to its own stop, lines would
-// lose their alignment with each other ("a," above a leading-comma ", b").
+// lose their alignment with each other ("a," above a leading-comma ", b"). An empty
+// line among lines with text stays empty: indenting it left trailing blanks.
 //
 // An active selection is preserved, its ends moving with their text, except that
 // one at column 0 stays there and takes in the new indent: shifted past it, whole
@@ -296,10 +297,10 @@ func (e *Editor) IndentLines() {
 		return
 	}
 	sr, er := e.affectedLineRange()
-	ref := sr
+	ref, hasText := sr, false
 	for r := sr; r <= er; r++ {
 		if line := e.doc.Line(r); leadingBlanks(line) < len(line) {
-			ref = r
+			ref, hasText = r, true
 			break
 		}
 	}
@@ -313,7 +314,11 @@ func (e *Editor) IndentLines() {
 		return col + len(ins)
 	}
 	for r := sr; r <= er; r++ {
-		e.doc.setLine(r, slices.Concat(ins, e.doc.Line(r)))
+		line := e.doc.Line(r)
+		if hasText && len(line) == 0 {
+			continue // a selection end here is at column 0 already
+		}
+		e.doc.setLine(r, slices.Concat(ins, line))
 		if r == e.cursorRow {
 			e.cursorCol = shift(e.cursorCol)
 		}
