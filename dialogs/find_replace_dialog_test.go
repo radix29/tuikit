@@ -413,3 +413,41 @@ func TestFindDialogQueryChangeStillRecompiles(t *testing.T) {
 	}
 	_ = e
 }
+
+// Replace opened on a selected occurrence starts with that one: the first press
+// makes it current, the second replaces it. It went to the next occurrence, so
+// the selected one came last.
+func TestFindDialogReplaceStartsAtTheSelectedOccurrence(t *testing.T) {
+	d, e := newFindTest(t, "foo foo foo")
+	e.SelectRange(0, 0, 0, 3)
+	d.ShowReplace(e)
+	d.fReplace.SetValue("X")
+	d.pressButton(replaceBtnReplace)
+	if got := e.Text(); got != "foo foo foo" {
+		t.Fatalf("text = %q after the first press, want it unchanged", got)
+	}
+	if msg, _ := d.Status(); !strings.Contains(msg, "Match 1 of 3") {
+		t.Fatalf("status = %q after the first press, want match 1", msg)
+	}
+	d.pressButton(replaceBtnReplace)
+	if got, want := e.Text(), "X foo foo"; got != want {
+		t.Fatalf("text = %q after the second press, want %q", got, want)
+	}
+}
+
+// Find Next still steps off a selected occurrence, and Replace on read-only text,
+// which replaces nothing, steps on too rather than staying on the current match.
+func TestFindDialogStepsOffTheSelectedOccurrence(t *testing.T) {
+	d, e := newFindTest(t, "foo foo foo")
+	e.SelectRange(0, 0, 0, 3)
+	d.ShowReplace(e)
+	d.pressButton(findBtnNext)
+	if msg, _ := d.Status(); !strings.Contains(msg, "Match 2 of 3") {
+		t.Fatalf("status = %q after Find Next, want match 2", msg)
+	}
+	e.SetReadOnly(true)
+	d.pressButton(replaceBtnReplace)
+	if msg, _ := d.Status(); !strings.Contains(msg, "Match 3 of 3") {
+		t.Fatalf("status = %q after Replace on read-only text, want match 3", msg)
+	}
+}

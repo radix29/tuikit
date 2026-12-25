@@ -126,6 +126,58 @@ func TestSearchRegexpGroupReplacement(t *testing.T) {
 	}
 }
 
+// TestSearchRegexpReplacementReferences: `$` and digits is a group number
+// whatever follows it, and a reference to a group the pattern does not have is
+// literal text. regexp.Expand reads `$1_key` as a group named "1_key" and a
+// missing group as empty, so Replace deleted the matched text.
+func TestSearchRegexpReplacementReferences(t *testing.T) {
+	const query = `(?P<word>[a-z]+)_id(x)?`
+	for _, c := range []struct{ replace, want string }{
+		{"$1_key", "order_key"},
+		{"$1st", "orderst"},
+		{"$1é", "orderé"},
+		{"${1}_key", "order_key"},
+		{"$01", "order"},
+		{"$0!", "order_id!"},
+		{"[$2]", "[]"}, // a group that exists but took no part in the match
+		{"$3", "$3"},
+		{"$5.00", "$5.00"},
+		{"$10", "$10"},
+		{"${3}", "${3}"},
+		{"$99999999999999999999", "$99999999999999999999"},
+		{"$word", "order"},
+		{"${word}_key", "order_key"},
+		{"$wordy", "$wordy"},
+		{"${nope}", "${nope}"},
+		{"$é${é}", "$é${é}"},
+		{"$$1", "$1"},
+		{"$$$1", "$order"},
+		{"$", "$"},
+		{"a$ ${ ${1", "a$ ${ ${1"},
+	} {
+		for _, viaSetReplacement := range []bool{false, true} {
+			e := newTestEditor("order_id")
+			opts := SearchOptions{Query: query, Replace: c.replace, Regexp: true}
+			if viaSetReplacement {
+				opts.Replace = "other"
+			}
+			setSearch(t, e, opts)
+			if viaSetReplacement {
+				e.SetReplacement(c.replace)
+			}
+			if got := e.SearchOpts().Replace; got != c.replace {
+				t.Errorf("SearchOpts().Replace = %q, want %q as typed", got, c.replace)
+			}
+			if n := e.ReplaceAll(); n != 1 {
+				t.Errorf("replace %q: ReplaceAll = %d, want 1", c.replace, n)
+			}
+			if got := e.Text(); got != c.want {
+				t.Errorf("replace %q (SetReplacement %v): text = %q, want %q", c.replace, viaSetReplacement, got, c.want)
+			}
+		}
+	}
+}
+
 func TestSearchInvalidRegexpIsReported(t *testing.T) {
 	e := newTestEditor("abc")
 	if err := e.SetSearch(SearchOptions{Query: "(unclosed", Regexp: true}); err == nil {
@@ -841,6 +893,51 @@ func TestFindAtCursorPrefersTheMatchContainingTheCaret(t *testing.T) {
 	e.FindAtCursor()
 	if sr, sc, _, ec := e.selectionBounds(); sr != 0 || sc != 2 || ec != 4 {
 		t.Fatalf("selection = %d:%d-%d, want 0:2-4", sr, sc, ec)
+	}
+}
+
+// FindSelected takes only a selection that is exactly a match, in scope, and
+// otherwise leaves the selection alone.
+func TestFindSelectedTakesOnlyAnExactMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		sr, sc, er, ec int
+		want           bool
+	}{
+		{"exact", 0, 4, 0, 7, true},
+		{"exact, selected backwards", 0, 7, 0, 4, true},
+		{"part of a match", 0, 4, 0, 6, false},
+		{"more than a match", 0, 3, 0, 7, false},
+		{"across lines", 0, 4, 1, 3, false},
+		{"no selection", 0, 4, 0, 4, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor("foo foo\nfoo")
+			e.SelectRange(tc.sr, tc.sc, tc.er, tc.ec)
+			setSearch(t, e, SearchOptions{Query: "foo"})
+			before := e.SelectedText()
+			if got := e.FindSelected(); got != tc.want {
+				t.Fatalf("FindSelected = %v, want %v", got, tc.want)
+			}
+			wantPos := 0
+			if tc.want {
+				wantPos = 2
+			}
+			if i, _ := e.MatchPosition(); i != wantPos {
+				t.Errorf("match ordinal = %d, want %d", i, wantPos)
+			}
+			if got := e.SelectedText(); got != before {
+				t.Errorf("selection = %q, want %q kept", got, before)
+			}
+		})
+	}
+
+	e := newTestEditor("foo foo\nfoo")
+	e.SelectRange(0, 0, 0, 3)
+	setSearch(t, e, SearchOptions{Query: "foo", InSelection: true})
+	e.SelectRange(1, 0, 1, 3)
+	if e.FindSelected() {
+		t.Error("FindSelected took a match outside the search's scope")
 	}
 }
 

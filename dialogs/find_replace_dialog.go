@@ -307,7 +307,12 @@ func (d *FindReplaceDialog) doReplace() {
 		return
 	}
 	// Nothing was replaced because no match was current: find one (the first
-	// Replace press finds, the second replaces).
+	// Replace press finds, the second replaces). An occurrence the user selected is
+	// that one; FindNext would step past it.
+	if cur, _ := d.target.MatchPosition(); cur == 0 && d.target.FindSelected() {
+		d.setStatus(MatchStatus(d.target), false)
+		return
+	}
 	d.doFind(1)
 }
 
