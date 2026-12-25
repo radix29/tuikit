@@ -27,31 +27,48 @@ type DataSpans func(doc *Document, row int) []LineSpan
 // Call it before SetText, as SetIndentWidth: text already in the editor stays.
 func (e *Editor) SetTabExpansion(data DataSpans) { e.dataSpans = data }
 
-// expandTabsIn returns line row of doc with the code tabs among runes [lo, hi)
-// replaced by the indent width's spaces, and where hi moved to. The line itself
-// is returned, not a copy, when there is nothing to replace.
-func (e *Editor) expandTabsIn(doc *Document, row, lo, hi int) ([]rune, int) {
+// textSpan is a stretch of the document's text, from (row, col) up to (endRow,
+// endCol).
+type textSpan struct{ row, col, endRow, endCol int }
+
+// colRange is the runes [lo, hi) of one line.
+type colRange struct{ lo, hi int }
+
+// expandTabsIn returns line row of doc with the code tabs in ranges, which are in
+// order and don't overlap, replaced by the indent width's spaces, and whether
+// there were any. Each range's hi (not its lo) is moved to where it is in the
+// result. The line itself is returned, not a copy, when there is nothing to
+// replace.
+func (e *Editor) expandTabsIn(doc *Document, row int, ranges []colRange) (nl []rune, changed bool) {
 	line := doc.Line(row)
-	if e.dataSpans == nil || !slices.Contains(line[lo:hi], '\t') {
-		return line, hi
+	if e.dataSpans == nil || !slices.ContainsFunc(ranges, func(r colRange) bool {
+		return slices.Contains(line[r.lo:r.hi], '\t')
+	}) {
+		return line, false
 	}
 	spans := e.dataSpans(doc, row)
-	nl := make([]rune, 0, len(line)+e.indentWidth)
-	end := hi
+	nl = make([]rune, 0, len(line)+e.indentWidth)
 	for i, r := range line {
 		for len(spans) > 0 && i >= spans[0].Start+spans[0].Len {
 			spans = spans[1:]
 		}
-		if r != '\t' || i < lo || i >= hi || (len(spans) > 0 && i >= spans[0].Start) {
+		for len(ranges) > 0 && i >= ranges[0].hi {
+			ranges[0].hi = len(nl)
+			ranges = ranges[1:]
+		}
+		if r != '\t' || len(ranges) == 0 || i < ranges[0].lo || (len(spans) > 0 && i >= spans[0].Start) {
 			nl = append(nl, r)
 			continue
 		}
 		for range e.indentWidth {
 			nl = append(nl, ' ')
 		}
-		end += e.indentWidth - 1
+		changed = true
 	}
-	return nl, end
+	for i := range ranges {
+		ranges[i].hi = len(nl) // they end with the line
+	}
+	return nl, changed
 }
 
 // expandNewLines expands the code tabs of lines, which are about to replace the
@@ -66,58 +83,109 @@ func (e *Editor) expandNewLines(row int, lines [][]rune) {
 	doc := newDocument()
 	doc.setLines(slices.Concat(e.doc.Lines()[:row], lines))
 	for i := range lines {
-		lines[i], _ = e.expandTabsIn(doc, row+i, 0, len(lines[i]))
+		lines[i], _ = e.expandTabsIn(doc, row+i, []colRange{{0, len(lines[i])}})
 	}
 }
 
-// expandInserted expands the code tabs of text just inserted from (row, col) to
-// (endRow, endCol), and returns the column its end moved to. The caller's undo
-// step must cover those rows.
-func (e *Editor) expandInserted(row, col, endRow, endCol int) int {
+// expandInserted expands the code tabs of the text just inserted at spans, which
+// are in order and don't overlap, and moves each span's end (not its start) to
+// where it is afterwards. The caller's undo step must cover their rows.
+func (e *Editor) expandInserted(spans []textSpan) {
 	if e.dataSpans == nil {
-		return endCol
+		return
 	}
 	// All worked out before the first is stored, so the lexer states dataSpans
 	// reads are computed once.
-	with := make([][]rune, endRow-row+1)
+	top := spans[0].row
+	with := slices.Clone(e.doc.Lines()[top : spans[len(spans)-1].endRow+1])
 	changed := false
-	for i := range with {
-		line := e.doc.Line(row + i)
-		lo, hi := 0, len(line)
-		if i == 0 {
-			lo = col
+	var ranges []colRange
+	for i, line := range with {
+		row := top + i
+		for spans[0].endRow < row {
+			spans = spans[1:]
 		}
-		if row+i == endRow {
-			hi = endCol
+		ranges = ranges[:0]
+		for _, s := range spans {
+			if s.row > row {
+				break
+			}
+			r := colRange{0, len(line)}
+			if s.row == row {
+				r.lo = s.col
+			}
+			if s.endRow == row {
+				r.hi = s.endCol
+			}
+			ranges = append(ranges, r)
 		}
-		nl, end := e.expandTabsIn(e.doc, row+i, lo, hi)
+		nl, ch := e.expandTabsIn(e.doc, row, ranges)
 		with[i] = nl
-		changed = changed || end != hi || !slices.Equal(nl, line)
-		if row+i == endRow {
-			endCol = end
+		changed = changed || ch
+		for j, r := range ranges {
+			if spans[j].endRow == row {
+				spans[j].endCol = r.hi
+			}
 		}
 	}
 	switch {
 	case !changed:
 	case len(with) == 1:
-		e.doc.setLine(row, with[0])
+		e.doc.setLine(top, with[0])
 	default:
-		e.doc.replaceRange(row, len(with), with)
+		e.doc.replaceRange(top, len(with), with)
 	}
-	return endCol
 }
 
-// tabCols is how many columns a tab in the text takes. Its methods are core's
-// rune-index <-> column conversions for text that may hold tabs, which core
-// measures as no columns at all. A tab never joins a grapheme cluster, so each
-// works tab by tab, with core measuring what lies between. Everything in this
-// package that measures document text goes through them.
-type tabCols int
+// expandInsertedAt is expandInserted for one stretch of text, and returns the
+// column its end moved to.
+func (e *Editor) expandInsertedAt(row, col, endRow, endCol int) int {
+	span := []textSpan{{row, col, endRow, endCol}}
+	e.expandInserted(span)
+	return span[0].endCol
+}
+
+// tabCols is how many columns the characters core measures as none take: a tab,
+// and under marks (SetMarkInvisibles) a zero-width invisible, drawn as a mark.
+// Its methods are core's rune-index <-> column conversions for text that may hold
+// them. None of them ever joins a grapheme cluster, so each method works from one
+// to the next, with core measuring what lies between. Everything in this package
+// that measures document text goes through them.
+type tabCols struct {
+	tab   int
+	marks bool
+}
+
+// isInvisible reports whether SetMarkInvisibles marks r.
+func isInvisible(r rune) bool { return r == '\u00A0' || isZeroWidthInvisible(r) }
+
+// isZeroWidthInvisible reports whether r is an invisible that core gives no
+// column. The no-break space has one already.
+func isZeroWidthInvisible(r rune) bool { return r == '\u200B' || r == '\uFEFF' }
+
+// own reports whether r is measured here rather than by core.
+func (t tabCols) own(r rune) bool { return r == '\t' || t.marks && isZeroWidthInvisible(r) }
+
+// ownWidth is the columns r takes, for an r that own reports.
+func (t tabCols) ownWidth(r rune) int {
+	if r == '\t' {
+		return t.tab
+	}
+	return 1
+}
+
+// nextOwn is the index of line's first rune that own reports, or -1.
+func (t tabCols) nextOwn(line []rune) int {
+	if !t.marks {
+		return slices.Index(line, '\t')
+	}
+	return slices.IndexFunc(line, t.own)
+}
 
 // graphemeAt is core.GraphemeAt.
 func (t tabCols) graphemeAt(line []rune, i int) (end, width int) {
-	if i >= 0 && i < len(line) && line[i] == '\t' {
-		return i + 1, int(t)
+	if i >= 0 && i < len(line) && t.own(line[i]) {
+		return i + 1, t.ownWidth(line[i])
 	}
 	return core.GraphemeAt(line, i)
 }
@@ -126,11 +194,11 @@ func (t tabCols) graphemeAt(line []rune, i int) (end, width int) {
 func (t tabCols) runesWidth(line []rune) int {
 	w := 0
 	for {
-		i := slices.Index(line, '\t')
+		i := t.nextOwn(line)
 		if i < 0 {
 			return w + core.RunesWidth(line)
 		}
-		w += core.RunesWidth(line[:i]) + int(t)
+		w += core.RunesWidth(line[:i]) + t.ownWidth(line[i])
 		line = line[i+1:]
 	}
 }
@@ -139,11 +207,11 @@ func (t tabCols) runesWidth(line []rune) int {
 func (t tabCols) columnOfRune(line []rune, idx int) int {
 	col := 0
 	for {
-		i := slices.Index(line[:min(max(idx, 0), len(line))], '\t')
+		i := t.nextOwn(line[:min(max(idx, 0), len(line))])
 		if i < 0 {
 			return col + core.ColumnOfRune(line, idx)
 		}
-		col += core.RunesWidth(line[:i]) + int(t)
+		col += core.RunesWidth(line[:i]) + t.ownWidth(line[i])
 		line, idx = line[i+1:], idx-i-1
 	}
 }
@@ -156,14 +224,14 @@ func (t tabCols) runeIndexAtColumn(line []rune, col int) int {
 
 // clusterAtColumn is core.ClusterAtColumn.
 func (t tabCols) clusterAtColumn(line []rune, col int) (idx, start int) {
-	// core counts a tab as nothing, so it answers at or past the right place: with
-	// no tab up to there it is the right place, found without reading the rest of
+	// core counts them as nothing, so it answers at or past the right place: with
+	// none up to there it is the right place, found without reading the rest of
 	// a long line on every row drawn.
-	if j, c := core.ClusterAtColumn(line, col); !slices.Contains(line[:min(j+1, len(line))], '\t') {
+	if j, c := core.ClusterAtColumn(line, col); t.nextOwn(line[:min(j+1, len(line))]) < 0 {
 		return j, c
 	}
 	for {
-		i := slices.Index(line, '\t')
+		i := t.nextOwn(line)
 		if i < 0 {
 			j, c := core.ClusterAtColumn(line, col-start)
 			return idx + j, start + c
@@ -173,10 +241,11 @@ func (t tabCols) clusterAtColumn(line []rune, col int) (idx, start int) {
 			j, c := core.ClusterAtColumn(line[:i], col-start)
 			return idx + j, start + c
 		}
-		if col < start+w+int(t) {
+		own := t.ownWidth(line[i])
+		if col < start+w+own {
 			return idx + i, start + w
 		}
-		idx, start = idx+i+1, start+w+int(t)
+		idx, start = idx+i+1, start+w+own
 		line = line[i+1:]
 	}
 }

@@ -169,7 +169,7 @@ func TestEditorSelectionCoversBothCellsOfAWideRune(t *testing.T) {
 // row of CJK text was twice the content width and overflowed the editor.
 func TestEditorWrapSegmentsByDisplayWidth(t *testing.T) {
 	line := []rune("世界世界世界世界")
-	segs := wrapSegments(nil, line, 6, 4)
+	segs := wrapSegments(nil, line, 6, tabCols{tab: 4})
 	for i, seg := range segs {
 		if w := core.RunesWidth(line[seg.start:seg.end]); w > 6 {
 			t.Errorf("segment %d spans %d columns, want at most 6", i, w)
@@ -186,7 +186,7 @@ func TestEditorWrapSegmentsByDisplayWidth(t *testing.T) {
 // emits a zero-length segment forever.
 func TestWrapSegmentsTerminatesOnARuneWiderThanTheWidth(t *testing.T) {
 	done := make(chan []wrapSegment, 1)
-	go func() { done <- wrapSegments(nil, []rune("世界"), 1, 4) }()
+	go func() { done <- wrapSegments(nil, []rune("世界"), 1, tabCols{tab: 4}) }()
 	select {
 	case segs := <-done:
 		if len(segs) != 2 {

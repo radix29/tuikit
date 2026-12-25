@@ -217,7 +217,7 @@ func TestIndentWidthRemeasuresKeptTabs(t *testing.T) {
 // tabCols agrees with core on the text with its tabs written as spaces: a rune
 // starts at the same column, and a column inside a tab belongs to that tab.
 func TestTabColsMatchCoreOnExpandedText(t *testing.T) {
-	const tab = tabCols(3)
+	tab := tabCols{tab: 3}
 	for _, text := range []string{"", "\t", "a\tb", "\t\tx", "日\t👍🏽\té", "a\t", "e\u0301\t\u0301z"} {
 		line := []rune(text)
 		var flat []rune

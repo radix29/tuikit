@@ -15,6 +15,9 @@ import (
 
 const gutterW = 5 // " NNN "
 
+// invisibleMark stands for an invisible character under SetMarkInvisibles.
+const invisibleMark = '·'
+
 // Draw renders the editor.
 func (e *Editor) Draw(s tcell.Screen) {
 	if e.rect.W <= 0 || e.rect.H <= 0 {
@@ -98,7 +101,7 @@ type lineRow struct {
 	fromCol int
 
 	line []rune
-	// tabs is the document's tab width.
+	// tabs is the document's: the tab width, and whether invisibles are marked.
 	tabs tabCols
 	// endRune bounds the drawn text: runes at or past it are treated as
 	// past-end-of-line, so a wrap segment stops at its own end instead of bleeding
@@ -115,8 +118,8 @@ type lineRow struct {
 	hasSel           bool
 
 	// matches are this line's find/replace hits, in rune indices, and matchStyle what
-	// they are painted in. The caller excludes the current match: it is the editor's
-	// selection, already painted in the selection colour, which tells it apart.
+	// they are painted in. The current match is among them: it is the editor's
+	// selection, whose colour wins over matchStyle and tells it apart.
 	matches    []searchMatch
 	matchStyle tcell.Style
 
@@ -176,8 +179,8 @@ func (r *lineRow) styleForRune(i int) tcell.Style {
 }
 
 // colorsForRune resolves the style of the rune at index i: an active selection
-// wins over a search match, which wins over a paired token, which wins over the
-// highlighter, which wins over the default; on the current line (curLine) the
+// wins over a search match, which wins over a paired token, which wins over a
+// marked invisible, which wins over the highlighter, which wins over the default; on the current line (curLine) the
 // last two take curLineBg as their background. i must not decrease across calls on one lineRow; see inMatch.
 // Matches stop at endRune: past it i is padding, whose virtual indices are the
 // next wrap segment's runes, so a match there painted the blanks before it too.
@@ -190,6 +193,9 @@ func (r *lineRow) colorsForRune(i int) tcell.Style {
 	}
 	if i < r.endRune && inPair(r.pairs, i) {
 		return r.pairStyle
+	}
+	if r.tabs.marks && i < r.endRune && isInvisible(r.line[i]) {
+		return theme.StyleEditorInvisible()
 	}
 	st := r.def
 	switch {
@@ -280,6 +286,8 @@ func drawLineRow(s tcell.Screen, r lineRow) {
 			for c := range cw {
 				core.PutRune(s, r.x+sx+c, r.y, ' ', st)
 			}
+		} else if r.tabs.marks && isInvisible(line[i]) {
+			core.PutRune(s, r.x+sx, r.y, invisibleMark, st)
 		} else if j == i+1 {
 			core.PutRune(s, r.x+sx, r.y, line[i], st)
 		} else {

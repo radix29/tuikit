@@ -279,6 +279,14 @@ func StyleEditorPair() tcell.Style {
 	}
 	return On(active.EditorPairBg, or(active.EditorPairText, active.Text))
 }
+
+// StyleEditorInvisible is the mark standing for an invisible character in an
+// editor (editor.SetMarkInvisibles): the alert pair, a solid cell, as a dot alone
+// could be text.
+func StyleEditorInvisible() tcell.Style {
+	return On(active.AlertBg, active.AlertText)
+}
+
 func StyleDialog() tcell.Style {
 	return On(active.DialogBg, active.DialogText)
 }

@@ -90,7 +90,7 @@ func TestEditorClickOnEitherHalfOfAClusterLandsBeforeIt(t *testing.T) {
 // and the row overflowed. It moves to the next row whole.
 func TestWrapMeasuresClusters(t *testing.T) {
 	line := []rune("abc❤️")
-	segs := wrapSegments(nil, line, 4, 4)
+	segs := wrapSegments(nil, line, 4, tabCols{tab: 4})
 	if len(segs) != 2 || segs[0] != (wrapSegment{0, 3}) || segs[1] != (wrapSegment{3, 5}) {
 		t.Fatalf("segments = %v, want [{0 3} {3 5}]", segs)
 	}

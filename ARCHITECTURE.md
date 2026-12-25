@@ -766,6 +766,11 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   the choice) chooses; a click chooses directly. A Form steps through its rows
   with the same ↑/↓, and when they chose, walking past a group changed it. The
   cursor returns to the choice at each focus and at each `SetSelected`.
+- **`InputField` has undo** (`input_undo.go`): Ctrl+Z, Ctrl+Y/Ctrl+Shift+Z,
+  `Undo`/`Redo`. A word typed or erased is one step, in a password field the
+  whole run. A field with no history declines the keys, so a `PropertySheet`
+  reverts the page from it; one with any claims them even when used up, so one
+  press too many can't revert the page. `SetValue` drops the history.
 - **Ctrl+letter is matched in its `KeyCtrlA..KeyCtrlZ` form, after
   `core.NormalizeKey`.** tcell reports Ctrl+Shift+<letter>, and every
   Ctrl+<letter> under `tcell.OptAdvancedKeys(true)`, as `KeyRune`+`ModCtrl`.
@@ -1071,12 +1076,16 @@ and TabGroup's separate discard flag, without a new host or dependency edge.
   locked. `SetReadOnly(true)` closes completion before its Enter/Tab route
   can commit an old offer; unlocking still permits fresh completion and history.
   `editor_readonly_regression_test.go` covers both paths.
+- **A word typed or erased is one undo step** (`undoRun` in `editor_undo.go`):
+  a keystroke joins the newest step only at the document version and caret the
+  previous one left. Code that moves the caret without going through a key calls
+  `BreakUndoRun`; so does a host on saving, or Undo skips the saved text.
 - **Call `SetIndentWidth` at construction, before any `SetText`** — `SetText`
   expands tabs at the current width, so a later change reads as an edit to a
   host comparing text. A runtime change doesn't re-expand existing text.
 - **Auto-indent lives in the `KeyEnter` branch of `editor_input.go`, never in
-  `insertNewline`** — `Paste` calls `insertNewline` per line, so indenting
-  there staircases a paste. The branch reads `blockEditing()` *before*
+  `insertNewline`** — pasted text carries its own indentation, so indenting
+  inserted lines staircases a paste. The branch reads `blockEditing()` *before*
   `deleteSelection`, and the indent goes under the Enter's own undo step. It
   copies the line's leading whitespace as is, tabs included. The
   host's `SetIndentRule` decides the extra level from the text left of the
@@ -1319,7 +1328,8 @@ tuikit/
 │               editor_underline.go (SetUnderliner: spans the host questions);
 │               editor_tabs.go (SetTabExpansion: tabs in code become spaces,
 │               tabs in the spans the host calls data stay; the width helpers
-│               all document text is measured with)
+│               all document text is measured with, marked invisibles
+│               (SetMarkInvisibles) included)
 ├── charts/     Terminal charts from generic series data
 │             — chart_canvas.go (ChartCanvas: typed render cache, viewport,
 │               hit replacement, scrollbars/input and ordered readout callback),

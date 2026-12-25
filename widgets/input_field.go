@@ -26,10 +26,17 @@ type InputField struct {
 	password bool   // mask characters with *
 	label    string // optional inline label drawn to the left
 
-	// Selection (Shift+movement or mouse-drag), and Copy/Paste support.
+	// Selection (Shift+movement or the mouse), and Copy/Paste support.
 	selecting     bool
 	selAnchor     int
 	mouseDragging bool
+
+	// clicks pairs fresh Button1 presses on one rune index into the double-click
+	// that selects a word.
+	clicks core.ClickTracker[int]
+	// dragWord is the word a double-click selected, while its button is held; the
+	// drag extends from it by whole words (extendWordTo).
+	dragWord fieldWord
 
 	// disabled fields refuse input and draw greyed out. The zero value is
 	// enabled.
@@ -51,8 +58,11 @@ type InputField struct {
 	// value, InputText, accepts anything.
 	kind InputKind
 
-	// OnChange fires after a key, Cut or Paste changes the value, with the new
-	// value. SetValue never fires it: a host setting the value already knows.
+	// history is what Undo and Redo walk (input_undo.go).
+	history fieldHistory
+
+	// OnChange fires after a key, Cut, Paste, Undo or Redo changes the value, with
+	// the new value. SetValue never fires it: a host setting the value already knows.
 	OnChange func(value string)
 }
 
@@ -112,8 +122,9 @@ func (f *InputField) Value() string { return string(f.value) }
 
 // SetValue sets the text and moves the cursor to the end. Any selection is
 // dropped: a stale anchor past the end of a shorter new value paints the blanks
-// beyond it as selected.
+// beyond it as selected. The undo history is dropped too (see Undo).
 func (f *InputField) SetValue(v string) {
+	f.history = fieldHistory{}
 	f.value = []rune(v)
 	f.cursor = len(f.value)
 	f.selecting = false
@@ -129,8 +140,14 @@ func (f *InputField) SetValue(v string) {
 // (adjustScroll); the focus border still shows where input goes.
 func (f *InputField) ShowFromStart() { f.scroll = 0 }
 
-// Focus sets the focused state.
-func (f *InputField) Focus(v bool) { f.focused = v }
+// Focus sets the focused state. A change ends the word being typed as an undo
+// step; a host repeating the present state on each draw doesn't.
+func (f *InputField) Focus(v bool) {
+	if v != f.focused {
+		f.history.run = fieldRun{}
+	}
+	f.focused = v
+}
 
 func (f *InputField) Focused() bool { return f.focused }
 
@@ -227,7 +244,8 @@ func (k InputKind) accepts(v []rune) bool {
 // result the kind refuses is swallowed (consumed, value unchanged), and so is a
 // whole Paste: pasting half of "1,024" would enter a different number. SetValue
 // is not filtered: the host owns what it sets. Changing the kind leaves the
-// current value as it is.
+// current value as it is, and drops the undo history: its values were typed
+// under the old kind.
 //
 // A numeric kind also right-aligns the field (SetRightAligned), as a number
 // column is: a host would otherwise have to remember the pair, and a number
@@ -235,6 +253,9 @@ func (k InputKind) accepts(v []rune) bool {
 // SetRightAligned(false) afterwards to opt out. InputText leaves the alignment
 // as it is.
 func (f *InputField) SetInputKind(k InputKind) {
+	if k != f.kind {
+		f.history = fieldHistory{}
+	}
 	f.kind = k
 	if k != InputText {
 		f.rightAligned = true
@@ -305,11 +326,13 @@ func (f *InputField) Cut() string {
 	if !f.CanCut() {
 		return ""
 	}
+	before := f.state()
 	text := f.SelectedText()
 	f.deleteSelection()
 	// deleteSelection leaves the scroll alone (HandleKey adjusts once at its
 	// end): cutting a tail the view sat on drew the field blank, caret off screen.
 	f.adjustScroll()
+	f.record(before, fieldRun{}, fieldEdit{})
 	f.changed()
 	return text
 }
@@ -332,7 +355,7 @@ func firstNonBlankLine(text string) string {
 		if nl := strings.IndexAny(text, "\r\n"); nl >= 0 {
 			line, rest = text[:nl], text[nl+1:]
 		}
-		if strings.TrimSpace(line) != "" {
+		if strings.TrimFunc(line, func(r rune) bool { return unicode.IsSpace(r) || isInvisible(r) }) != "" {
 			return line
 		}
 		text = rest
@@ -340,14 +363,21 @@ func firstNonBlankLine(text string) string {
 	return first
 }
 
+// isInvisible reports whether r is a character Paste drops for having no width
+// and no meaning in a one-line value: the byte order mark and the zero-width
+// space. U+200D is not one: emoji sequences are joined by it.
+func isInvisible(r rune) bool { return r == '\ufeff' || r == '\u200b' }
+
 // Paste inserts text at the cursor, replacing any selection. InputField is
 // single-line, so only the first non-blank line of text is used (leading blank
 // or whitespace-only lines are skipped). A TAB becomes one space
 // (what DrawTextLine shows for it) and every other control character is
 // dropped: typing cannot enter them, Draw skips them as zero-width, so kept
 // they rode along invisibly in the value — a grid row pasted into a server
-// name or a filter carried TABs the user could not see. A disabled field takes
-// nothing: it keeps its place in a focus ring, so Ctrl+V can reach it.
+// name or a filter carried TABs the user could not see. So are the characters
+// isInvisible names: a server name copied from a web page carried one and
+// failed to connect. A disabled field takes nothing: it keeps its place in a
+// focus ring, so Ctrl+V can reach it.
 func (f *InputField) Paste(text string) {
 	if f.disabled {
 		return
@@ -357,7 +387,7 @@ func (f *InputField) Paste(text string) {
 		switch {
 		case r == '\t':
 			return ' '
-		case unicode.IsControl(r):
+		case unicode.IsControl(r), isInvisible(r):
 			return -1
 		}
 		return r
@@ -379,6 +409,7 @@ func (f *InputField) Paste(text string) {
 			return
 		}
 	}
+	before := f.state()
 	if f.HasSelection() {
 		f.deleteSelection()
 	}
@@ -394,6 +425,9 @@ func (f *InputField) Paste(text string) {
 	f.value = newVal
 	f.cursor += len(pasted)
 	f.adjustScroll()
+	if string(f.value) != before.value { // the selection pasted over itself is no edit
+		f.record(before, fieldRun{}, fieldEdit{})
+	}
 	f.changed()
 }
 
@@ -589,17 +623,22 @@ func (f *InputField) displayRunes() []rune {
 // acts on; Up/Down, Tab/Backtab, Esc, Enter and plain modifiers return false so
 // a caller like propsheet.Form can cycle focus.
 func (f *InputField) HandleKey(ev *tcell.EventKey) bool {
-	ev = core.NormalizeKey(ev) // Ctrl+A/Ctrl+U match the KeyCtrlA..KeyCtrlZ form
+	ev = core.NormalizeKey(ev) // Ctrl+A/U/Y/Z match the KeyCtrlA..KeyCtrlZ form
 	if !f.focused || f.disabled {
 		return false
 	}
+	switch ev.Key() {
+	case tcell.KeyCtrlZ:
+		return f.historyKey(ev.Modifiers()&tcell.ModShift != 0)
+	case tcell.KeyCtrlY:
+		return f.historyKey(true)
+	}
 	hadSelection := f.HasSelection()
 	// Compared after the key rather than flagged per edit, so a new binding
-	// can't silently skip OnChange. Only paid for by a field that has one.
-	var before string
-	if f.OnChange != nil {
-		before = string(f.value)
-	}
+	// can't silently skip the undo history or OnChange.
+	before := f.state()
+	// edit is set by the keys whose edits join into one undo step.
+	var edit fieldEdit
 
 	mods := ev.Modifiers()
 	ctrlHeld := mods&tcell.ModCtrl != 0
@@ -656,6 +695,7 @@ func (f *InputField) HandleKey(ev *tcell.EventKey) bool {
 		case f.cursor > 0:
 			// The whole cluster, as Left moves over it (see Editor.backspace).
 			from := core.PrevGrapheme(f.displayRunes(), f.cursor)
+			edit = fieldEdit{fieldRunBackspace, f.value[from], f.value[from]}
 			f.value = append(f.value[:from], f.value[f.cursor:]...)
 			f.cursor = from
 		}
@@ -667,6 +707,7 @@ func (f *InputField) HandleKey(ev *tcell.EventKey) bool {
 			f.deleteWordRight()
 		case f.cursor < len(f.value):
 			to := min(core.NextGrapheme(f.displayRunes(), f.cursor), len(f.value))
+			edit = fieldEdit{fieldRunDelete, f.value[f.cursor], f.value[f.cursor]}
 			f.value = append(f.value[:f.cursor], f.value[to:]...)
 		}
 	case tcell.KeyCtrlU:
@@ -690,6 +731,7 @@ func (f *InputField) HandleKey(ev *tcell.EventKey) bool {
 			if hadSelection {
 				f.deleteSelection()
 			}
+			edit = fieldEdit{fieldRunType, text[0], text[len(text)-1]}
 			newVal := make([]rune, 0, len(f.value)+len(text))
 			newVal = append(newVal, f.value[:f.cursor]...)
 			newVal = append(newVal, text...)
@@ -706,7 +748,13 @@ func (f *InputField) HandleKey(ev *tcell.EventKey) bool {
 		f.selecting = false
 	}
 	f.adjustScroll()
-	if f.OnChange != nil && string(f.value) != before {
+	run := f.history.run
+	f.history.run = fieldRun{}
+	if string(f.value) != before.value {
+		if hadSelection {
+			run = fieldRun{} // replacing a selection starts a step
+		}
+		f.record(before, run, edit)
 		f.changed()
 	}
 	return true
@@ -744,7 +792,79 @@ func (f *InputField) deleteWordRight() {
 	f.value = append(f.value[:f.cursor], f.value[right:]...)
 }
 
-// HandleMouse handles click-to-position and click-and-drag text selection.
+// fieldWord is the word [start, end) a double-click selected in value. The zero
+// value is none.
+type fieldWord struct {
+	ok         bool
+	start, end int
+	value      string
+}
+
+// pressText is a fresh Button1 press at rune index col. A plain press places the
+// cursor and arms the anchor there; Shift keeps the active anchor (or the cursor
+// before the press) and moves only the cursor; a second plain press on the same
+// character selects its word. The rules are Editor.pressText's.
+func (f *InputField) pressText(col int, ev *tcell.EventMouse) {
+	f.dragWord = fieldWord{}
+	f.history.run = fieldRun{} // a click away and back must not rejoin it
+	if ev.Modifiers() != tcell.ModNone {
+		f.clicks.Record(col, ev.When())
+	} else if f.clicks.Press(col, ev.When()) {
+		f.selectWordAt(col)
+		return
+	}
+	if ev.Modifiers()&tcell.ModShift == 0 {
+		f.selAnchor = col
+	} else if !f.selecting {
+		f.selAnchor = f.cursor
+	}
+	f.selecting = true
+	f.cursor = col
+}
+
+// wordAt returns the word at rune index col. A password field is one word, as
+// for wordLeft.
+func (f *InputField) wordAt(col int) (start, end int, ok bool) {
+	if f.password {
+		return 0, len(f.value), len(f.value) > 0
+	}
+	return core.WordBoundsAt(f.value, col)
+}
+
+// selectWordAt selects the word at col, or where there is none places the
+// cursor with its anchor armed, as a single click does.
+func (f *InputField) selectWordAt(col int) {
+	f.selecting = true
+	start, end, ok := f.wordAt(col)
+	if !ok {
+		f.selAnchor, f.cursor = col, col
+		return
+	}
+	f.selAnchor, f.cursor = start, end
+	f.dragWord = fieldWord{ok: true, start: start, end: end, value: string(f.value)}
+}
+
+// extendWordTo selects from the double-clicked word to col, taking the word
+// under it whole: the clicked word stays selected whichever way the drag goes.
+func (f *InputField) extendWordTo(col int) {
+	w := f.dragWord
+	before := col < w.start
+	if start, end, ok := f.wordAt(col); ok && col >= start && col < end {
+		if before {
+			col = start
+		} else {
+			col = end
+		}
+	}
+	if before {
+		f.selAnchor, f.cursor = w.end, col
+	} else {
+		f.selAnchor, f.cursor = w.start, max(col, w.end)
+	}
+}
+
+// HandleMouse handles click-to-position, Shift+click to extend, double-click to
+// select a word, and the selection drag after each.
 func (f *InputField) HandleMouse(ev *tcell.EventMouse) bool {
 	// Refused before the release branch: a disabled field never latched a press,
 	// so it has no drag to end.
@@ -773,12 +893,15 @@ func (f *InputField) HandleMouse(ev *tcell.EventMouse) bool {
 	// A click in a right-aligned field's leading blanks clamps to the start.
 	runes := f.displayRunes()
 	col := core.Clamp(core.RuneIndexAtColumn(runes, f.scroll+(mx-ix-1-f.alignPad(runes))), 0, len(f.value))
-	if !f.mouseDragging {
+	switch {
+	case !f.mouseDragging:
 		f.mouseDragging = true
-		f.cursor = col
-		f.selecting = true
-		f.selAnchor = col
-	} else {
+		f.pressText(col, ev)
+	case f.dragWord.ok && f.dragWord.value == string(f.value):
+		f.extendWordTo(col)
+	default:
+		// Also after an edit under a held word drag, which leaves the word's
+		// indices meaningless.
 		f.cursor = col
 	}
 	f.adjustScroll()
@@ -786,8 +909,17 @@ func (f *InputField) HandleMouse(ev *tcell.EventMouse) bool {
 }
 
 // CancelMouseDrag drops the drag latch without moving the cursor or touching
-// the selection (core.DragCanceller).
-func (f *InputField) CancelMouseDrag() { f.mouseDragging = false }
+// the selection (core.DragCanceller). A press it
+// cuts short can't be half of a double-click: a drag begun right after a resize
+// or in a dialog's next showing selected the word. One already released still
+// can: the propsheet rows call this after every release, and forgetting it there
+// left their fields without a double-click.
+func (f *InputField) CancelMouseDrag() {
+	if f.mouseDragging {
+		f.clicks.Reset()
+	}
+	f.mouseDragging = false
+}
 
 // adjustScroll keeps the caret inside the visible box, in display columns so a
 // field of wide characters scrolls twice as far per caret step.

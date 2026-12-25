@@ -39,3 +39,37 @@ func TestEditorCtrlLetterInAdvancedKeyForm(t *testing.T) {
 		t.Fatal("Ctrl+Alt+A was folded into Ctrl+A")
 	}
 }
+
+// NormalizeKey folds Ctrl+Shift+Z to KeyCtrlZ+ModShift, and the binding ignored
+// Shift: the usual redo chord undid one more step.
+func TestEditorCtrlShiftZRedoes(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		redo *tcell.EventKey
+	}{
+		{"kitty", tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModCtrl|tcell.ModShift)},
+		{"modifyOtherKeys", tcell.NewEventKey(tcell.KeyRune, "Z", tcell.ModCtrl|tcell.ModShift)},
+		{"folded", tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModCtrl|tcell.ModShift)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor("one")
+			e.DuplicateLines()
+			one := e.Text()
+			e.DuplicateLines()
+			e.HandleKey(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModCtrl))
+			e.HandleKey(tcell.NewEventKey(tcell.KeyCtrlZ, "", tcell.ModCtrl))
+			if got := e.Text(); got != "one" {
+				t.Fatalf("after two undos: Text() = %q, want %q", got, "one")
+			}
+			if !e.HandleKey(tc.redo) {
+				t.Fatal("Ctrl+Shift+Z was not acted on")
+			}
+			if got := e.Text(); got != one {
+				t.Fatalf("after Ctrl+Shift+Z: Text() = %q, want %q", got, one)
+			}
+			if e.HasSelection() {
+				t.Fatal("Ctrl+Shift+Z left a selection")
+			}
+		})
+	}
+}

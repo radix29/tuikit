@@ -678,6 +678,34 @@ func TestInputFieldPasteStripsControlCharacters(t *testing.T) {
 	}
 }
 
+// A server name copied from a web page carried a zero-width space or a byte
+// order mark, and failed to connect with nothing to see. U+200D stays: an emoji
+// sequence falls apart without it.
+func TestInputFieldPasteStripsInvisibleCharacters(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		kind InputKind
+		in   string
+		want string
+	}{
+		{"BOM", InputText, "\ufeffsrv01", "srv01"},
+		{"zero-width space", InputText, "srv\u200b01\u200b", "srv01"},
+		{"only invisible", InputText, "\ufeff\u200b", ""},
+		{"first line only invisible", InputText, "\ufeff\u200b \nsrv01", "srv01"},
+		{"number", InputDecimal, "\u200b 12.5\ufeff", "12.5"},
+		{"joiner kept", InputText, "\U0001F469\u200d\U0001F4BB", "\U0001F469\u200d\U0001F4BB"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newTestInputField("")
+			f.SetInputKind(tc.kind)
+			f.Paste(tc.in)
+			if f.Value() != tc.want {
+				t.Errorf("Paste(%+q): value %+q, want %+q", tc.in, f.Value(), tc.want)
+			}
+		})
+	}
+}
+
 func TestInputFieldPasteSkipsLeadingBlankLines(t *testing.T) {
 	for _, tc := range []struct{ in, want string }{
 		{"\nfoo", "foo"},

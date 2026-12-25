@@ -129,7 +129,7 @@ func (e *Editor) blockInsert(seg []rune) {
 		line, i := e.blockPadLine(row, x)
 		nl := slices.Concat(line[:i], seg, line[i:])
 		e.doc.setLine(row, nl)
-		e.expandInserted(row, i, row, i+len(seg)) // the width stays the same
+		e.expandInsertedAt(row, i, row, i+len(seg)) // the width stays the same
 		if row == top {
 			dx = e.doc.tabs.runesWidth(nl[:i+len(seg)]) - e.doc.tabs.runesWidth(line[:i])
 		}
@@ -244,7 +244,7 @@ func (e *Editor) blockPaste(text string) {
 		nl = append(nl, seg...)
 		nl = append(nl, line[i:]...)
 		e.doc.setLine(r, nl)
-		e.cursorCol = e.expandInserted(r, i, r, i+len(seg))
+		e.cursorCol = e.expandInsertedAt(r, i, r, i+len(seg))
 	}
 	e.cursorRow = row + len(parts) - 1
 }

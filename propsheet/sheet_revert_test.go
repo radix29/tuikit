@@ -178,11 +178,30 @@ func TestSheetCtrlZInAnEditorRowUndoesInsteadOfRevertingThePage(t *testing.T) {
 	}
 }
 
-// The other direction: with focus anywhere but an editor, Ctrl+Z is still the
-// sheet's page revert. No other row kind claims the key.
+// A text field edited since it was set undoes too, and keeps the key once its
+// history is used up: one Ctrl+Z too many must not revert the other rows.
+func TestSheetCtrlZInAnEditedFieldUndoesInsteadOfRevertingThePage(t *testing.T) {
+	p, ed, txt := editorSheet(t, 1)
+	typeIntoEditor(ed, 'X')
+	edited := ed.Value()
+	txt.Paste("-edited")
+
+	for range 3 {
+		p.HandleKey(ctrlZ())
+		if got := txt.Value(); got != "step1" {
+			t.Errorf("text row after Ctrl+Z = %q, want the undone %q", got, "step1")
+		}
+		if got := ed.Value(); got != edited {
+			t.Fatalf("the page was reverted: editor text = %q, want %q", got, edited)
+		}
+	}
+}
+
+// The other direction: with focus anywhere but on a row with an edit to undo,
+// Ctrl+Z is still the sheet's page revert. Edit leaves the field no history.
 func TestSheetCtrlZOutsideAnEditorRowStillRevertsThePage(t *testing.T) {
 	p, ed, txt := editorSheet(t, 1)
-	txt.Paste("-edited")
+	txt.Edit("step1-edited")
 
 	if !p.HandleKey(ctrlZ()) {
 		t.Fatal("Ctrl+Z was not consumed")
@@ -208,5 +227,33 @@ func TestSheetCtrlZInAReadOnlyEditorRowRevertsThePage(t *testing.T) {
 	}
 	if got := txt.Value(); got != "step1" {
 		t.Errorf("text row after Ctrl+Z = %q, want the loaded %q", got, "step1")
+	}
+}
+
+// Ctrl+Shift+Z is redo: the focused editor gets it, and with nothing to redo it
+// must not fall through to the page revert, which would discard every edit.
+func TestSheetCtrlShiftZNeverRevertsThePage(t *testing.T) {
+	redo := tcell.NewEventKey(tcell.KeyRune, "z", tcell.ModCtrl|tcell.ModShift)
+
+	p, ed, txt := editorSheet(t, 0)
+	txt.Paste("-edited")
+	typeIntoEditor(ed, 'X')
+	typed := ed.Value()
+	p.HandleKey(ctrlZ())
+	for range 2 { // the second has nothing left to redo
+		p.HandleKey(redo)
+		if got := ed.Value(); got != typed {
+			t.Fatalf("editor text after Ctrl+Shift+Z = %q, want the redone %q", got, typed)
+		}
+		if got := txt.Value(); got != "step1-edited" {
+			t.Fatalf("Ctrl+Shift+Z reverted the page: text row = %q", got)
+		}
+	}
+
+	p, _, txt = editorSheet(t, 1)
+	txt.Paste("-edited")
+	p.HandleKey(redo)
+	if got := txt.Value(); got != "step1-edited" {
+		t.Fatalf("Ctrl+Shift+Z on a text row changed it to %q", got)
 	}
 }

@@ -106,6 +106,8 @@ type keyCtx struct {
 	// moveLine is Move Line (Ctrl+Shift+Up/Down), carved out of Shift's
 	// "extend selection".
 	moveLine bool
+	// run is the undo run the previous key left, for joinRun.
+	run undoRun
 }
 
 // keyOutcome is what a binding tells applyKey's shared epilogue.
@@ -160,7 +162,7 @@ var editorKeys = map[tcell.Key]keyBinding{
 	// Backtab always implies Shift.
 	tcell.KeyBacktab: {func(e *Editor, _ keyCtx) keyOutcome { e.DedentLines(); return keyKeptSelection }, 0},
 
-	tcell.KeyCtrlZ: {func(e *Editor, _ keyCtx) keyOutcome { e.undo(); return keyActed }, traitNotTyped},
+	tcell.KeyCtrlZ: {(*Editor).keyUndo, traitNotTyped},
 	tcell.KeyCtrlY: {func(e *Editor, _ keyCtx) keyOutcome { e.redo(); return keyActed }, traitNotTyped},
 	tcell.KeyCtrlD: {func(e *Editor, _ keyCtx) keyOutcome { e.DuplicateLines(); return keyActed }, 0},
 	tcell.KeyCtrlL: {func(e *Editor, _ keyCtx) keyOutcome { e.DeleteLines(); return keyActed }, 0},
@@ -168,6 +170,16 @@ var editorKeys = map[tcell.Key]keyBinding{
 	// Defensive: tcell v3 doesn't surface the 0x1F byte as KeyUS (see keyText),
 	// but a protocol that did would still toggle comments.
 	tcell.KeyUS: {func(e *Editor, _ keyCtx) keyOutcome { return e.keyToggleComment() }, 0},
+}
+
+// keyUndo is Ctrl+Z, and redo as Ctrl+Shift+Z on terminals that report the Shift.
+func (e *Editor) keyUndo(k keyCtx) keyOutcome {
+	if k.shift {
+		e.redo()
+	} else {
+		e.undo()
+	}
+	return keyActed
 }
 
 // keyBindingFor is ev's row in editorKeys, or keyText for a key absent there.
@@ -189,7 +201,10 @@ func (e *Editor) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 		shift:        mods&tcell.ModShift != 0,
 		alt:          mods&tcell.ModAlt != 0,
 		hadSelection: e.HasSelection(),
+		run:          e.undoRun,
 	}
+	// Every key ends the run; one that continues it marks it again.
+	e.BreakUndoRun()
 	b := keyBindingFor(ev)
 
 	// typedChar marks a plainly typed character, the only key that can start a
@@ -333,11 +348,26 @@ func (e *Editor) keyRight(k keyCtx) keyOutcome {
 	return keyActed
 }
 
+// keyHome goes to the line's first non-blank character, or to column 0 when
+// already there, as in SSMS. Like End it means the logical line in wrap mode too.
+// Ctrl+Home is the start of the text.
 func (e *Editor) keyHome(k keyCtx) keyOutcome {
 	if k.ctrl {
-		e.cursorRow = 0
+		e.cursorRow, e.cursorCol = 0, 0
+		return keyActed
 	}
-	e.cursorCol = 0
+	col := 0
+	if e.cursorRow < e.doc.Len() {
+		line := e.doc.Line(e.cursorRow)
+		// A line of blanks alone has no such character: column 0.
+		if n := leadingBlanks(line); n < len(line) && n != e.cursorCol {
+			col = n
+		}
+	}
+	e.cursorCol = col
+	// Back to the left edge, so the indent shows; applyKey's ensureCursorVisible
+	// scrolls right again if the indent is wider than the view.
+	e.setScrollCol(0)
 	return keyActed
 }
 
@@ -386,10 +416,9 @@ func (e *Editor) keyEnter(k keyCtx) keyOutcome {
 	if k.hadSelection {
 		e.deleteSelection()
 	}
-	// Auto-indent lives here, in the key handler, never in insertNewline: Paste
-	// and blockPaste drive insertNewline once per pasted line, so indenting there
-	// would re-indent each line on top of the indentation it carries (paste
-	// becomes a staircase). Block editing keeps its plain split. The indent is
+	// Auto-indent lives here, in the key handler, never in insertNewline, which
+	// only splits the line: pasted text carries its own indentation, and indenting
+	// it again turned a paste into a staircase. Block editing keeps its plain split. The indent is
 	// read before the split, and goes in under the pushUndoLocal above, so one
 	// Ctrl+Z undoes the whole Enter.
 	var indent string
@@ -404,11 +433,35 @@ func (e *Editor) keyEnter(k keyCtx) keyOutcome {
 }
 
 func (e *Editor) keyBackspace(k keyCtx) keyOutcome {
+	if e.cursorCol > 0 && e.eraseInRun(k, runBackspace, e.cursorCol-1, (*Editor).backspace) {
+		return keyActed
+	}
 	return e.keyErase(k, (*Editor).blockBackspace, (*Editor).deleteWordLeft, (*Editor).backspace)
 }
 
 func (e *Editor) keyDelete(k keyCtx) keyOutcome {
+	if e.eraseInRun(k, runDelete, e.cursorCol, (*Editor).deleteChar) {
+		return keyActed
+	}
 	return e.keyErase(k, (*Editor).blockDelete, (*Editor).deleteWordRight, (*Editor).deleteChar)
+}
+
+// eraseInRun is a plain Backspace or Delete of the character at rune at of the
+// cursor's row, which may join the previous one's undo step. It reports false,
+// having done nothing, for every other erase: a selection, a block, a word, or a
+// join with the next or previous line.
+func (e *Editor) eraseInRun(k keyCtx, kind runKind, at int, char func(*Editor)) bool {
+	line := e.doc.Line(e.cursorRow)
+	if k.hadSelection || k.ctrl || e.blockEditing() || at >= len(line) {
+		return false
+	}
+	r := line[at] // read first: char edits the line in place
+	if !e.joinRun(k.run, kind, r) {
+		e.pushUndoLocal()
+	}
+	char(e)
+	e.markRun(kind, r)
+	return true
 }
 
 // keyErase is Backspace and Delete, which differ only in direction.
@@ -440,9 +493,7 @@ func (e *Editor) keyTab(k keyCtx) keyOutcome {
 	}
 	if e.blockEditing() {
 		e.pushUndoLocal()
-		for range e.indentWidth {
-			e.blockInsertRune(' ')
-		}
+		e.blockInsert(e.spacesToStop(e.blockCollapse()))
 		return keyKeptSelection
 	}
 	if k.hadSelection {
@@ -455,8 +506,8 @@ func (e *Editor) keyTab(k keyCtx) keyOutcome {
 	if k.hadSelection {
 		e.deleteSelection()
 	}
-	for range e.indentWidth {
-		e.insertRune(' ')
+	for _, r := range e.spacesToStop(e.cursorDisplayCol()) {
+		e.insertRune(r)
 	}
 	return keyActed
 }
@@ -506,11 +557,14 @@ func (e *Editor) keyText(k keyCtx) keyOutcome {
 	case r == 0 || k.ctrl || k.alt:
 		return keyUnbound
 	}
-	e.pushUndoLocal()
+	text := core.EvText(k.ev)
+	if k.hadSelection || e.blockEditing() || !e.joinRun(k.run, runType, r) {
+		e.pushUndoLocal()
+	}
 	if e.blockEditing() {
 		// One character into every row the block spans, leaving it armed a column
 		// further right so the next keystroke follows.
-		for _, r := range core.EvText(k.ev) {
+		for _, r := range text {
 			e.blockInsertRune(r)
 		}
 		return keyKeptSelection
@@ -518,9 +572,12 @@ func (e *Editor) keyText(k keyCtx) keyOutcome {
 	if k.hadSelection {
 		e.deleteSelection()
 	}
-	for _, r := range core.EvText(k.ev) {
+	for _, r := range text {
 		e.insertRune(r)
 	}
+	// Typing over a selection starts a run too: its step covers the rows the
+	// selection was on, the cursor's among them.
+	e.markRun(runType, text[len(text)-1])
 	return keyActed
 }
 
@@ -561,6 +618,7 @@ const (
 // claimed, whose resends must not drag the selection.
 func (e *Editor) pressText(row, col int, ev *tcell.EventMouse) (drag bool) {
 	e.dragWord = wordSpan{}
+	e.BreakUndoRun() // a click away and back must not rejoin it
 	// A third unmodified press on a double-click's screen cell, in time, is a
 	// triple-click: the host's block at the double-click's text, when
 	// OnBlockClick claims it.
@@ -925,6 +983,7 @@ func (e *Editor) SetCursorFromScreen(x, y int) {
 		col = e.runeColAtScreenX(row, x-contentX)
 	}
 	e.closeCompletion()
+	e.BreakUndoRun()
 	e.cursorRow, e.cursorCol = row, col
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()

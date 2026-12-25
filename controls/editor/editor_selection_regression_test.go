@@ -61,6 +61,36 @@ func TestToggleLineCommentsCaretStaysOnItsText(t *testing.T) {
 	}
 }
 
+// Blank lines neither count towards whether a selection is already commented nor
+// get a prefix: one between two commented lines had Ctrl+/ comment them again. A
+// selection of nothing but blank lines is commented all the same.
+func TestToggleLineCommentsIgnoresBlankLines(t *testing.T) {
+	for _, tc := range []struct{ name, text, once, twice string }{
+		{"commented", "-- a\n\n-- b", "a\n\nb", "-- a\n\n-- b"},
+		{"uncommented", "a\n\nb", "-- a\n\n-- b", "a\n\nb"},
+		{"whitespace only", "-- a\n   \n-- b", "a\n   \nb", "-- a\n   \n-- b"},
+		{"mixed", "-- a\n\nb", "-- -- a\n\n-- b", "-- a\n\nb"},
+		{"blank first and last", "\n-- a\n", "\na\n", "\n-- a\n"},
+		{"one blank line", "", "-- ", ""},
+		{"all blank", "\n  ", "-- \n  -- ", "\n  "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor(tc.text)
+			e.SetLineComment("--")
+			e.SelectAll()
+			e.ToggleLineComments()
+			if got := e.Text(); got != tc.once {
+				t.Errorf("toggled once = %q, want %q", got, tc.once)
+			}
+			e.SelectAll()
+			e.ToggleLineComments()
+			if got := e.Text(); got != tc.twice {
+				t.Errorf("toggled twice = %q, want %q", got, tc.twice)
+			}
+		})
+	}
+}
+
 // A selected line whose end is scrolled off to the left shows no selected cell:
 // its line break was drawn at the left edge of the view.
 func TestScrolledPastLineEndDrawsNoSelectedCell(t *testing.T) {
@@ -129,6 +159,51 @@ func TestSelectAllClosesCompletion(t *testing.T) {
 		selectAll(e)
 		if e.OverlayActive() || e.SelectedText() != "s\nsel" {
 			t.Errorf("%s: popup open %v, selected %q", name, e.OverlayActive(), e.SelectedText())
+		}
+	}
+}
+
+// Tab over whole selected lines keeps the first line's new indent selected:
+// shifted past it, Ctrl+X left the spaces behind and the paste put line 1 back
+// unindented.
+func TestIndentLinesKeepsIndentSelected(t *testing.T) {
+	const text = "a\nb\nc"
+	for _, tc := range []struct {
+		name                   string
+		anchorRow, row         int
+		anchorCol, col         int
+		wantSelected, afterCut string
+	}{
+		{"forwards", 0, 2, 0, 0, "    a\n    b\n", "c"},
+		{"backwards", 2, 0, 0, 0, "    a\n    b\n", "c"},
+		{"from inside the text", 0, 1, 1, 1, "\n    b", "    a\nc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newTestEditor(text)
+			e.SelectRange(tc.anchorRow, tc.anchorCol, tc.row, tc.col)
+			e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModNone))
+			if got, want := e.Text(), "    a\n    b\nc"; got != want {
+				t.Fatalf("text = %q, want %q", got, want)
+			}
+			if got := e.SelectedText(); got != tc.wantSelected {
+				t.Fatalf("SelectedText() = %q, want %q", got, tc.wantSelected)
+			}
+			e.Cut()
+			if got := e.Text(); got != tc.afterCut {
+				t.Fatalf("after cut text = %q, want %q", got, tc.afterCut)
+			}
+		})
+	}
+}
+
+// With nothing selected, the caret moves with its character, at column 0 too.
+func TestIndentLinesCaretStaysOnItsText(t *testing.T) {
+	for _, col := range []int{0, 1} {
+		e := newTestEditor("ab")
+		e.cursorCol = col
+		e.IndentLines()
+		if e.cursorCol != col+4 {
+			t.Errorf("caret at %d moved to %d, want %d", col, e.cursorCol, col+4)
 		}
 	}
 }

@@ -12,7 +12,10 @@ import (
 	"github.com/radix29/tuikit/tuikittest"
 )
 
+// newTestEditor also forgets any block copy: blockClip is shared by every Editor,
+// so one an earlier test left would decide how this test's Paste goes in.
 func newTestEditor(text string) *Editor {
+	blockClip = ""
 	e := NewEditor(nil)
 	e.SetText(text)
 	return e
@@ -180,8 +183,8 @@ func TestEditorIndentDedentMultiLineSelection(t *testing.T) {
 	if !e.HasSelection() {
 		t.Fatal("Tab (indent): expected selection to be preserved")
 	}
-	if e.selAnchorCol != 4 || e.cursorCol != 7 {
-		t.Fatalf("Tab (indent): selAnchorCol=%d cursorCol=%d, want 4,7", e.selAnchorCol, e.cursorCol)
+	if e.selAnchorCol != 0 || e.cursorCol != 7 {
+		t.Fatalf("Tab (indent): selAnchorCol=%d cursorCol=%d, want 0,7", e.selAnchorCol, e.cursorCol)
 	}
 
 	e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModShift))
@@ -511,13 +514,14 @@ func TestEditorWordDelete(t *testing.T) {
 
 // TestEditorUndoStackCapped covers the bounded undo stack: pushUndo drops
 // the oldest snapshot once maxUndoSteps is exceeded rather than growing
-// without limit. Typing maxUndoSteps+5 characters pushes maxUndoSteps+5
-// snapshots, but only the newest maxUndoSteps survive; undoing all of them
+// without limit. Typing maxUndoSteps+5 characters, each kept apart as its own
+// step, pushes maxUndoSteps+5 snapshots, but only the newest maxUndoSteps survive; undoing all of them
 // rewinds to 5 characters short of empty.
 func TestEditorUndoStackCapped(t *testing.T) {
 	e := newTestEditor("")
 	for range maxUndoSteps + 5 {
 		e.HandleKey(tuikittest.Rune('x', tcell.ModNone))
+		e.BreakUndoRun()
 	}
 	if len(e.undoStack) != maxUndoSteps {
 		t.Fatalf("undoStack len = %d, want %d (capped)", len(e.undoStack), maxUndoSteps)
@@ -645,6 +649,20 @@ func TestEditorUndoRestoresEveryEditPath(t *testing.T) {
 			selectRows(e, 1, 3)
 			e.HandleKey(tuikittest.Rune('Z', tcell.ModNone))
 		}},
+		{"type a word", func(e *Editor) { e.cursorRow, e.cursorCol = 2, 3; typeString(e, "word ") }},
+		{"type a word over a selection", func(e *Editor) { selectRows(e, 1, 3); typeString(e, "word") }},
+		{"backspace a word", func(e *Editor) {
+			e.cursorRow, e.cursorCol = 1, 10
+			for range 5 {
+				e.HandleKey(tuikittest.Key(tcell.KeyBackspace, tcell.ModNone))
+			}
+		}},
+		{"delete a word", func(e *Editor) {
+			e.cursorRow, e.cursorCol = 1, 4
+			for range 7 {
+				e.HandleKey(tuikittest.Key(tcell.KeyDelete, tcell.ModNone))
+			}
+		}},
 		{"enter", func(e *Editor) { e.cursorCol = 3; e.HandleKey(tuikittest.Key(tcell.KeyEnter, tcell.ModNone)) }},
 		{"enter over a selection", func(e *Editor) {
 			selectRows(e, 0, 2)
@@ -726,17 +744,17 @@ func TestEditorUndoRestoresEveryEditPath(t *testing.T) {
 			e.Cut()
 		}},
 		{"block paste", func(e *Editor) {
-			e.blockClip = "ab\ncd"
+			blockClip = "ab\ncd"
 			e.cursorRow, e.cursorCol = 1, 3
 			e.Paste("ab\ncd")
 		}},
 		{"block paste over a selection", func(e *Editor) {
-			e.blockClip = "ab\ncd\nef"
+			blockClip = "ab\ncd\nef"
 			selectRows(e, 1, 2)
 			e.Paste("ab\ncd\nef")
 		}},
 		{"block paste running past the end", func(e *Editor) {
-			e.blockClip = "1\n2\n3\n4"
+			blockClip = "1\n2\n3\n4"
 			e.cursorRow, e.cursorCol = 3, 2
 			e.Paste("1\n2\n3\n4")
 		}},
@@ -1940,7 +1958,7 @@ func TestEditorLineCommentPrefix(t *testing.T) {
 		if !e.HandleKey(tuikittest.Rune('/', tcell.ModCtrl)) {
 			t.Fatalf("%q: Ctrl+/ was not claimed", prefix)
 		}
-		want := "  " + prefix + " x\n" + prefix + " \n  " + prefix + " y"
+		want := "  " + prefix + " x\n\n  " + prefix + " y"
 		if got := e.Text(); got != want {
 			t.Fatalf("%q: comment = %q, want %q", prefix, got, want)
 		}

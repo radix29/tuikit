@@ -95,7 +95,7 @@ func TestEditorBlockTabIndentsEveryRow(t *testing.T) {
 
 	e.HandleKey(tuikittest.Key(tcell.KeyTab, tcell.ModNone))
 
-	if got, want := e.Text(), "a    a\nb    b"; got != want {
+	if got, want := e.Text(), "a   a\nb   b"; got != want {
 		t.Fatalf("Text() = %q, want %q", got, want)
 	}
 }

@@ -31,7 +31,7 @@ type LineBuffer struct {
 // SetTabExpansion expands its code tabs as it installs the buffer, which is then
 // no longer O(1).
 func NewLineBuffer(tabWidth int) *LineBuffer {
-	return &LineBuffer{tabs: tabCols(max(tabWidth, 0))}
+	return &LineBuffer{tabs: tabCols{tab: max(tabWidth, 0)}}
 }
 
 // AppendText appends s, which may itself span lines: it is split on "\n"

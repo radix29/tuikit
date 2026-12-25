@@ -40,8 +40,9 @@ type ColorRun struct {
 // via core.ColumnOfRune or core.RuneIndexAtColumn; treating a rune index as a
 // column shifts the rest of the line.
 //
-// Block (column) selection stays rune-indexed on purpose, so a block dragged
-// across a line containing a wide rune has a ragged edge (SSMS parity).
+// Block (column) selection stores its corners as rune indices but covers the
+// display columns between them on every row (blockXBounds), so it stays
+// rectangular across wide runes and tabs.
 type Editor struct {
 	rect core.Rect
 
@@ -183,12 +184,6 @@ type Editor struct {
 	// drag extends from it by whole words (dragText).
 	dragWord wordSpan
 
-	// blockClip is the text most recently copied out of a block (column) selection.
-	// Paste compares its argument against it to tell a block copy that round-tripped
-	// through the OS clipboard from ordinary multi-line text, pasting it back
-	// rectangularly. Cleared by reading a non-block selection of the same text.
-	blockClip string
-
 	// gesture is the zone the held Button1 press began in (see editorZone): every
 	// event until the release goes to it, wherever the pointer drifts, so a text
 	// selection never turns into a scrollbar drag and a thumb keeps following the
@@ -205,6 +200,9 @@ type Editor struct {
 	// stepOpen says the newest undo step is still missing its newLen because the
 	// edit it covers has not run yet; see finalizeStep.
 	stepOpen bool
+
+	// undoRun is what the next keystroke must continue to join the newest step.
+	undoRun undoRun
 
 	// Completion: see editor_completion.go. completionProvider is nil for every
 	// Editor but the SQL query editor; where nil, Ctrl+Space opens OnRightClick's
@@ -337,7 +335,8 @@ func (e *Editor) wrapWidth() int {
 // Move Line (Ctrl+Shift+Up/Down) stay logical. A Highlighter applies too:
 // drawWrapped fetches runs per logical line and resolves columns through styleAt.
 //
-// Switching mode resets state the modes disagree about: selBlock assumes fixed
+// Switching mode keeps an ordinary selection, whose ends are document positions,
+// and resets state the modes disagree about: a block selection assumes fixed
 // rune columns (and only a fresh press would clear one left set, reading the
 // wrapped rows as a rectangle until then), scrollCol applies only outside wrap mode, and scrollRow indexes visual
 // rows in wrap mode, logical lines outside it. Setting the current mode is a
@@ -348,7 +347,9 @@ func (e *Editor) SetWrapMode(v bool) {
 	if v == e.wrapMode {
 		return
 	}
-	e.selecting, e.selBlock = false, false
+	if e.selBlock || !e.HasSelection() {
+		e.ClearSelection()
+	}
 	e.gesture.Release()
 	e.scrollRow, e.scrollCol = 0, 0
 	e.wrapMode = v
@@ -382,6 +383,14 @@ func (e *Editor) SetCurrentLineHighlight(v bool) { e.lineHighlight = v }
 
 // CurrentLineHighlight reports whether SetCurrentLineHighlight is in force.
 func (e *Editor) CurrentLineHighlight() bool { return e.lineHighlight }
+
+// SetMarkInvisibles draws the characters that can't be told from a space or from
+// nothing (no-break space, zero-width space, byte order mark) as a one-column dot
+// in theme.StyleEditorInvisible, wherever they are, so that the caret visibly
+// steps over them. A selection, match or paired token keeps its own colours, with
+// the dot in them. The text is unchanged. Off by default: in a view of data they
+// are not a mistake.
+func (e *Editor) SetMarkInvisibles(v bool) { e.doc.setMarkInvisibles(v) }
 
 // SetBounds positions the editor. The same rect again changes nothing; a new
 // one keeps the scroll inside the content and never moves the cursor or the
@@ -446,6 +455,10 @@ func (e *Editor) Bounds() core.Rect { return e.rect }
 
 // CursorPos returns the caret's line and rune column, both zero-based.
 func (e *Editor) CursorPos() (row, col int) { return e.cursorRow, e.cursorCol }
+
+// LineCount returns the number of document lines, at least 1: the bound of what
+// GoToLine takes.
+func (e *Editor) LineCount() int { return e.doc.Len() }
 
 // ScrollPos returns the topmost visible line and the horizontal scroll offset in
 // terminal columns; see CursorPos.
@@ -525,7 +538,7 @@ func (e *Editor) SetLineBuffer(b *LineBuffer) {
 		if e.dataSpans == nil && b.tabs == e.doc.tabs {
 			e.doc.setMeasuredLines(b.lines, b.lineW, b.maxW)
 		} else {
-			e.doc.setLines(b.lines) // measured with other tabs
+			e.doc.setLines(b.lines) // measured with other tabs or without marks
 		}
 	}
 	e.resetForNewText()
@@ -599,6 +612,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 	}
 
 	e.undoStack, e.redoStack, e.undoBytes, e.stepOpen = nil, nil, 0, false
+	e.BreakUndoRun()
 	e.closeCompletion()
 	e.completionSuppressed = false
 	e.scrollRow = core.Clamp(e.scrollRow, 0, max(0, e.scrollRows()-1))
@@ -612,6 +626,7 @@ func (e *Editor) resetForNewText() {
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()
 	e.undoStack, e.redoStack, e.undoBytes, e.stepOpen = nil, nil, 0, false
+	e.BreakUndoRun()
 	e.closeCompletion()
 	e.completionSuppressed = false
 }
@@ -622,6 +637,7 @@ func (e *Editor) resetForNewText() {
 func (e *Editor) GoToLine(row int) {
 	e.closeCompletion()
 	e.selecting, e.selBlock = false, false
+	e.BreakUndoRun()
 	e.cursorRow, e.cursorCol, e.desiredCol = row, 0, 0
 	e.clampCursor()
 	e.ensureCursorVisible()
@@ -654,8 +670,13 @@ func (e *Editor) cursorDisplayCol() int {
 }
 
 func (e *Editor) cursorClusterWidth(col int) int {
-	line := e.cursorLine()
-	if e.cursorCol >= len(line) {
+	return e.clusterWidthAt(e.cursorLine(), e.cursorCol, col)
+}
+
+// clusterWidthAt is how many columns a caret at rune i of line, display column
+// col, covers: its cluster's width, or one past the line's end.
+func (e *Editor) clusterWidthAt(line []rune, i, col int) int {
+	if i >= len(line) {
 		return 1
 	}
 	start := e.doc.tabs.runeIndexAtColumn(line, col)
