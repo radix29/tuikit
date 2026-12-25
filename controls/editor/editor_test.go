@@ -511,13 +511,14 @@ func TestEditorWordDelete(t *testing.T) {
 
 // TestEditorUndoStackCapped covers the bounded undo stack: pushUndo drops
 // the oldest snapshot once maxUndoSteps is exceeded rather than growing
-// without limit. Typing maxUndoSteps+5 characters pushes maxUndoSteps+5
-// snapshots, but only the newest maxUndoSteps survive; undoing all of them
+// without limit. Typing maxUndoSteps+5 characters, each kept apart as its own
+// step, pushes maxUndoSteps+5 snapshots, but only the newest maxUndoSteps survive; undoing all of them
 // rewinds to 5 characters short of empty.
 func TestEditorUndoStackCapped(t *testing.T) {
 	e := newTestEditor("")
 	for range maxUndoSteps + 5 {
 		e.HandleKey(tuikittest.Rune('x', tcell.ModNone))
+		e.BreakUndoRun()
 	}
 	if len(e.undoStack) != maxUndoSteps {
 		t.Fatalf("undoStack len = %d, want %d (capped)", len(e.undoStack), maxUndoSteps)
@@ -644,6 +645,20 @@ func TestEditorUndoRestoresEveryEditPath(t *testing.T) {
 		{"type over a selection", func(e *Editor) {
 			selectRows(e, 1, 3)
 			e.HandleKey(tuikittest.Rune('Z', tcell.ModNone))
+		}},
+		{"type a word", func(e *Editor) { e.cursorRow, e.cursorCol = 2, 3; typeString(e, "word ") }},
+		{"type a word over a selection", func(e *Editor) { selectRows(e, 1, 3); typeString(e, "word") }},
+		{"backspace a word", func(e *Editor) {
+			e.cursorRow, e.cursorCol = 1, 10
+			for range 5 {
+				e.HandleKey(tuikittest.Key(tcell.KeyBackspace, tcell.ModNone))
+			}
+		}},
+		{"delete a word", func(e *Editor) {
+			e.cursorRow, e.cursorCol = 1, 4
+			for range 7 {
+				e.HandleKey(tuikittest.Key(tcell.KeyDelete, tcell.ModNone))
+			}
 		}},
 		{"enter", func(e *Editor) { e.cursorCol = 3; e.HandleKey(tuikittest.Key(tcell.KeyEnter, tcell.ModNone)) }},
 		{"enter over a selection", func(e *Editor) {

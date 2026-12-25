@@ -17,7 +17,7 @@ import (
 // that Draw and DrawOverlay survive and the cursor (and any selection) is
 // inside the document, that a vertical key or a click leaves the caret between
 // clusters, and at the end that undoing everything restores the
-// text it started with. It found the stale selection Undo()/Redo() left behind
+// text it started with and redoing it all the text it ended with. It found the stale selection Undo()/Redo() left behind
 // (a panic on the next key, reachable from gossms's Edit menu); unit tests
 // written per feature never combine an API action with a key-made selection.
 //
@@ -153,6 +153,19 @@ func (m *editorMonkey) step() string {
 			place()
 		}
 		return "key " + ev.Name()
+	case n < 40:
+		// A burst of one kind of edit: what an undo run is made of. Single random
+		// keys almost never continue one.
+		k := []tcell.Key{tcell.KeyRune, tcell.KeyBackspace, tcell.KeyDelete}[r.IntN(3)]
+		c := 2 + r.IntN(8)
+		for range c {
+			if k == tcell.KeyRune {
+				e.HandleKey(tuikittest.Rune(monkeyRunes[r.IntN(len(monkeyRunes))], tcell.ModNone))
+			} else {
+				e.HandleKey(tuikittest.Key(k, tcell.ModNone))
+			}
+		}
+		return fmt.Sprintf("burst of %d, key %d", c, k)
 	case n < 55:
 		c := monkeyRunes[r.IntN(len(monkeyRunes))]
 		mod := tcell.ModNone
@@ -429,16 +442,26 @@ func runEditorMonkey(t *testing.T, seed uint64) {
 				return
 			}
 		}
-		// Undo everything. A step count above the operation count reaches the
-		// bottom of the stack (300 operations stay under maxUndoSteps).
-		for range 2 * editorMonkeyOps {
+		// Undo everything from the newest state, then redo it all.
+		for len(m.e.redoStack) > 0 {
+			m.e.Redo()
+		}
+		final, steps := m.e.Text(), len(m.e.undoStack)
+		full := steps == maxUndoSteps // the oldest steps may be gone
+		for range steps {
 			m.e.Undo()
 		}
 		m.ops = append(m.ops, "Undo × all")
 		if err := m.check(); err != nil {
 			failure = err
-		} else if got := m.e.Text(); got != initial {
+		} else if got := m.e.Text(); !full && got != initial {
 			failure = fmt.Errorf("undoing everything left %q, want %q", got, initial)
+		}
+		for range steps {
+			m.e.Redo()
+		}
+		if got := m.e.Text(); failure == nil && got != final {
+			failure = fmt.Errorf("redoing everything left %q, want %q", got, final)
 		}
 	}()
 	if failure != nil {

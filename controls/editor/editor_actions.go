@@ -59,6 +59,7 @@ func (e *Editor) SelectRange(anchorRow, anchorCol, row, col int) {
 	e.selBlock = false
 	e.selAnchorRow = core.Clamp(anchorRow, 0, e.doc.Len()-1)
 	e.selAnchorCol = core.Clamp(anchorCol, 0, len(e.doc.Line(e.selAnchorRow)))
+	e.BreakUndoRun()
 	e.cursorRow, e.cursorCol = row, col
 	e.clampCursor()
 	e.desiredCol = e.cursorDisplayCol()

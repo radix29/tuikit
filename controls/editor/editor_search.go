@@ -612,6 +612,7 @@ func (e *Editor) selectMatch(m searchMatch) {
 	e.selecting = true
 	e.selBlock = false
 	e.selAnchorRow, e.selAnchorCol = m.row, m.startCol
+	e.BreakUndoRun()
 	e.cursorRow, e.cursorCol = m.row, m.endCol
 	e.clampCursor()
 	e.desiredCol = e.cursorDisplayCol()

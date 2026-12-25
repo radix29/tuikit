@@ -40,8 +40,9 @@ type ColorRun struct {
 // via core.ColumnOfRune or core.RuneIndexAtColumn; treating a rune index as a
 // column shifts the rest of the line.
 //
-// Block (column) selection stays rune-indexed on purpose, so a block dragged
-// across a line containing a wide rune has a ragged edge (SSMS parity).
+// Block (column) selection stores its corners as rune indices but covers the
+// display columns between them on every row (blockXBounds), so it stays
+// rectangular across wide runes and tabs.
 type Editor struct {
 	rect core.Rect
 
@@ -205,6 +206,9 @@ type Editor struct {
 	// stepOpen says the newest undo step is still missing its newLen because the
 	// edit it covers has not run yet; see finalizeStep.
 	stepOpen bool
+
+	// undoRun is what the next keystroke must continue to join the newest step.
+	undoRun undoRun
 
 	// Completion: see editor_completion.go. completionProvider is nil for every
 	// Editor but the SQL query editor; where nil, Ctrl+Space opens OnRightClick's
@@ -599,6 +603,7 @@ func (e *Editor) PrependLines(text string, keepMax int) {
 	}
 
 	e.undoStack, e.redoStack, e.undoBytes, e.stepOpen = nil, nil, 0, false
+	e.BreakUndoRun()
 	e.closeCompletion()
 	e.completionSuppressed = false
 	e.scrollRow = core.Clamp(e.scrollRow, 0, max(0, e.scrollRows()-1))
@@ -612,6 +617,7 @@ func (e *Editor) resetForNewText() {
 	e.selecting, e.selBlock = false, false
 	e.gesture.Release()
 	e.undoStack, e.redoStack, e.undoBytes, e.stepOpen = nil, nil, 0, false
+	e.BreakUndoRun()
 	e.closeCompletion()
 	e.completionSuppressed = false
 }
@@ -622,6 +628,7 @@ func (e *Editor) resetForNewText() {
 func (e *Editor) GoToLine(row int) {
 	e.closeCompletion()
 	e.selecting, e.selBlock = false, false
+	e.BreakUndoRun()
 	e.cursorRow, e.cursorCol, e.desiredCol = row, 0, 0
 	e.clampCursor()
 	e.ensureCursorVisible()

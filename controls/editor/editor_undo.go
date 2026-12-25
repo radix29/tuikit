@@ -2,6 +2,7 @@ package editor
 
 import (
 	"slices"
+	"unicode"
 
 	"github.com/radix29/gokit/slicex"
 	"github.com/radix29/tuikit/core"
@@ -16,8 +17,8 @@ import (
 // where the cursor was before and after it. bytes is the approximate heap cost of old, computed once
 // so trimUndo never walks it again.
 //
-// A step is a delta rather than a whole-document snapshot because a step is pushed
-// on every keystroke: copying the buffer costs 3.2 ms and 5 MB per character in a
+// A step is a delta rather than a whole-document snapshot because a keystroke can
+// push one (undoRun merges only the ones that continue a word): copying the buffer costs 3.2 ms and 5 MB per character in a
 // 20,000-line script to record a one-line change.
 //
 // newLen isn't knowable when the step is pushed (the edit hasn't run), so the
@@ -141,6 +142,71 @@ func (e *Editor) keepStep() {
 	e.trimUndo()
 	e.redoStack = nil
 }
+
+// runKind is the kind of edit an undoRun is made of.
+type runKind uint8
+
+const (
+	runNone runKind = iota
+	runType
+	runBackspace
+	runDelete
+)
+
+// undoRun describes the newest undo step while a further keystroke may still join
+// it: a word typed, or erased with Backspace or Delete, is one step, as a step per
+// character made 500 characters the whole history. The step keeps the lines it
+// was pushed with, so the later characters of a run copy none.
+//
+// version and row, col are the document and caret the last keystroke left. The
+// version stands for everything that would make joining wrong: any other edit, an
+// undo or a redo moves it, so while it matches the step is still the newest, its
+// docLen still right and the redo stack still empty. A caret that moved away and
+// back is not visible here, so whatever moves it ends the run (BreakUndoRun).
+type undoRun struct {
+	kind     runKind
+	version  uint64
+	row, col int
+	// space says the last rune typed or erased was white space.
+	space bool
+}
+
+// joinRun reports whether an edit of this kind, whose first rune is r, continues
+// run, the run the previous key left. If so the newest step is open again
+// and covers the edit too; if not the caller pushes a step.
+//
+// The edit must stay on the cursor's row and change its text: the row is inside
+// the step's span because the run's last edit was there. A run breaks at each word
+// start, in either direction, so Ctrl+Z takes back a word and the space after it.
+func (e *Editor) joinRun(run undoRun, kind runKind, r rune) bool {
+	if run.kind != kind || run.version != e.doc.Version() ||
+		run.row != e.cursorRow || run.col != e.cursorCol || len(e.undoStack) == 0 {
+		return false
+	}
+	space := unicode.IsSpace(r)
+	atWordStart := run.space && !space
+	if kind == runBackspace {
+		atWordStart = !run.space && space
+	}
+	if atWordStart {
+		return false
+	}
+	e.finalizeStep()
+	e.stepOpen = true
+	return true
+}
+
+// markRun lets the next key join the step the edit just made belongs to. last is
+// the last rune it typed or erased.
+func (e *Editor) markRun(kind runKind, last rune) {
+	e.undoRun = undoRun{kind: kind, version: e.doc.Version(),
+		row: e.cursorRow, col: e.cursorCol, space: unicode.IsSpace(last)}
+}
+
+// BreakUndoRun ends the word being typed or erased as an undo step: the next
+// keystroke starts a new one. A host calls it on saving, so that Undo stops at the
+// saved text rather than passing it in the middle of a word.
+func (e *Editor) BreakUndoRun() { e.undoRun = undoRun{} }
 
 // editSpan is the row range a keystroke-sized edit can touch: the rows the
 // selection covers, or the cursor's row, widened by one either side because
