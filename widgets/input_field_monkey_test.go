@@ -31,6 +31,7 @@ var inputMonkeyKeys = []tcell.Key{
 	tcell.KeyLeft, tcell.KeyRight, tcell.KeyHome, tcell.KeyEnd,
 	tcell.KeyBackspace, tcell.KeyDelete, tcell.KeyCtrlA, tcell.KeyEnter,
 	tcell.KeyEscape, tcell.KeyTab, tcell.KeyUp, tcell.KeyDown,
+	tcell.KeyCtrlZ, tcell.KeyCtrlZ, tcell.KeyCtrlY,
 }
 
 var inputMonkeyMods = []tcell.ModMask{

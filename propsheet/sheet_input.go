@@ -45,14 +45,13 @@ func (p *PropertySheet) HandleKey(ev *tcell.EventKey) bool {
 	}
 	// Ctrl+Z reverts the page to what it loaded with: the only way a user reaches
 	// Form.Revert and the RevertFn closures behind it. Handled here, not in
-	// zoneForm, so it works from the page list and button row too, and ahead of the
-	// focused row as F5 is (widgets.InputField takes Ctrl+A and Ctrl+U but not
-	// Ctrl+Z).
+	// zoneForm, so it works from the page list and button row too.
 	//
-	// The focused row still gets first refusal: EditorRow's editor.Editor has a
-	// Ctrl+Z of its own, and otherwise an undo in a job step's T-SQL box would
+	// The focused row gets first refusal: editor.Editor and widgets.InputField have
+	// a Ctrl+Z of their own, and otherwise an undo in a job step's T-SQL box would
 	// revert the whole page. A read-only editor refuses the key (readOnlySafeKey),
-	// so a non-T-SQL step still reverts.
+	// so a non-T-SQL step still reverts, and so does a field not edited since it was
+	// set (InputField.historyKey).
 	//
 	// Ctrl+Shift+Z is the editor's redo, so it goes to the zone like any other key:
 	// with nothing left to redo it must not revert the page.

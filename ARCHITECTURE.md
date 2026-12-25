@@ -766,6 +766,11 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   the choice) chooses; a click chooses directly. A Form steps through its rows
   with the same ↑/↓, and when they chose, walking past a group changed it. The
   cursor returns to the choice at each focus and at each `SetSelected`.
+- **`InputField` has undo** (`input_undo.go`): Ctrl+Z, Ctrl+Y/Ctrl+Shift+Z,
+  `Undo`/`Redo`. A word typed or erased is one step, in a password field the
+  whole run. A field with no history declines the keys, so a `PropertySheet`
+  reverts the page from it; one with any claims them even when used up, so one
+  press too many can't revert the page. `SetValue` drops the history.
 - **Ctrl+letter is matched in its `KeyCtrlA..KeyCtrlZ` form, after
   `core.NormalizeKey`.** tcell reports Ctrl+Shift+<letter>, and every
   Ctrl+<letter> under `tcell.OptAdvancedKeys(true)`, as `KeyRune`+`ModCtrl`.
