@@ -4,6 +4,7 @@ import (
 	"regexp"
 	"regexp/syntax"
 	"slices"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -19,7 +20,13 @@ import (
 // the same way, so match iteration, whole-word handling and case folding have one
 // implementation.
 type SearchOptions struct {
-	Query     string
+	Query string
+	// Replace is literal text, except that in a Regexp search `$1`, `${1}`, `$name`
+	// and `${name}` insert a group (`$0` the whole match) and `$$` a dollar sign.
+	// `$` and digits is always a group number (`$1_key` is group 1, then `_key`), and
+	// a reference to a group the pattern does not have stays as typed, as in .NET.
+	// There too `\n`, `\r` and `\r\n` are a line break, `\t` a tab and `\\` a
+	// backslash; a backslash before anything else stays as typed.
 	Replace   string
 	MatchCase bool
 	WholeWord bool
@@ -30,9 +37,11 @@ type SearchOptions struct {
 	// wraps within it, so the first Replace press finds a match Replace will
 	// replace rather than the next one after the selection. The scope follows
 	// edits that leave its first and last rows alone; one it cannot follow (an
-	// edit on either row, SetText) empties it, so nothing is found or replaced
-	// rather than text the user did not select. A plain Find that should cover
-	// the whole document leaves this unset.
+	// edit on either row, SetText) loses it. With no scope, lost or never there
+	// because nothing was selected, FindNext covers the whole document, and
+	// nothing is replaced rather than text the user did not select
+	// (HasSearchScope tells). A plain Find that should cover the whole document
+	// leaves this unset.
 	InSelection bool
 }
 
@@ -52,6 +61,9 @@ type searchMatch struct {
 type editorSearch struct {
 	opts SearchOptions
 	re   *regexp.Regexp
+	// template is opts.Replace as re.Expand must be given it (expandTemplate); set
+	// for a Regexp search only. opts.Replace stays what the user typed.
+	template string
 	// beginAnchored is set when the pattern holds `^` or `\A`, which a search over a
 	// line's tail would wrongly satisfy at the tail's start (wholeWordLocs).
 	beginAnchored bool
@@ -107,6 +119,7 @@ func (e *Editor) SetSearch(opts SearchOptions) error {
 		return err
 	}
 	e.search = editorSearch{opts: opts, re: re, beginAnchored: hasBeginAnchor(pat)}
+	e.search.setReplacement(opts.Replace)
 	if opts.InSelection && e.HasSelection() && !e.selBlock {
 		sr, sc, er, ec := e.selectionBounds()
 		e.search.selValid = true
@@ -121,7 +134,7 @@ func (e *Editor) SetSearch(opts SearchOptions) error {
 // wholly above the scope moves it by the change in line count, one wholly below
 // it or strictly between its first and last rows changes nothing but the last
 // row's number, and anything else (an edit on the first or last row, which may
-// have moved the columns, or one changedSince can't describe) empties it. The
+// have moved the columns, or one changedSince can't describe) loses it. The
 // columns are never guessed: an uncertain scope replaces nothing. replaceMatches,
 // the one edit whose column effect is known, adjusts the scope itself.
 //
@@ -157,8 +170,54 @@ func (e *Editor) syncScope() {
 // unlike SetSearch. A no-op when no search is active.
 func (e *Editor) SetReplacement(s string) {
 	if e.search.re != nil {
-		e.search.opts.Replace = s
+		e.search.setReplacement(s)
 	}
+}
+
+// setReplacement stores the Replace text and the template derived from it.
+func (s *editorSearch) setReplacement(repl string) {
+	s.opts.Replace = repl
+	if s.opts.Regexp {
+		s.template = expandTemplate(s.re, repl)
+	}
+}
+
+// templateRef matches a replacement's backslash escapes, and every `$` with the
+// reference it starts, if any: an escape, a group number, a name, or either in
+// braces. One pattern for both, so that each `\\` is consumed before what follows
+// it is read: `\\n` is a backslash and an n.
+var templateRef = regexp.MustCompile(`\\[\\nrt]|\$(?:\$|[0-9]+|\w+|\{\w+\})?`)
+
+// expandTemplate rewrites a replacement for re.Expand, which on its own loses
+// text: it reads `$1_key` as a group named "1_key", and inserts nothing for a
+// group that does not exist. Known references get braces, so what follows cannot
+// join the name; every other `$` is escaped and stays as typed. Backslash escapes,
+// which Expand does not know, become their character here; replaceMatches makes
+// the line breaks.
+func expandTemplate(re *regexp.Regexp, repl string) string {
+	return templateRef.ReplaceAllStringFunc(repl, func(ref string) string {
+		switch ref {
+		case "$$":
+			return ref
+		case `\n`:
+			return "\n"
+		case `\r`:
+			return "\r"
+		case `\t`:
+			return "\t"
+		case `\\`:
+			return `\`
+		}
+		name := strings.Trim(ref[1:], "{}")
+		// The group's own number, not the digits typed: Expand rejects leading zeros.
+		if n, err := strconv.Atoi(name); err == nil && n <= re.NumSubexp() {
+			return "${" + strconv.Itoa(n) + "}"
+		}
+		if name != "" && re.SubexpIndex(name) >= 0 {
+			return "${" + name + "}"
+		}
+		return "$" + ref
+	})
 }
 
 // ClearSearch drops the active search, its match list and its highlighting.
@@ -409,7 +468,16 @@ func hasMultiByte(s string) bool {
 // ReplaceAll, or the selection no longer covers exactly a match (typed over,
 // extended, collapsed by an edit or SetText).
 func (e *Editor) currentIndex(matches []searchMatch) int {
-	if !e.search.found || !e.HasSelection() || e.selBlock {
+	if !e.search.found {
+		return -1
+	}
+	return e.selectedIndex(matches)
+}
+
+// selectedIndex returns the index in matches of the match the selection covers
+// exactly, or -1, whether Find selected it or the user did.
+func (e *Editor) selectedIndex(matches []searchMatch) int {
+	if !e.HasSelection() || e.selBlock {
 		return -1
 	}
 	sr, sc, er, ec := e.selectionBounds()
@@ -477,18 +545,34 @@ func (e *Editor) CurrentMatchPos() (line, col int, ok bool) {
 	return m.row + 1, m.startCol + 1, true
 }
 
+// findableMatches returns the matches Find steps through: only the scope's while
+// an InSelection search has one, so the search wraps within it, and otherwise all.
+// Applying matchInScope with the scope lost, as Replace must, made F3 report no
+// matches with every one still highlighted. The result may alias the cached list.
+func (e *Editor) findableMatches() []searchMatch {
+	matches := e.scanMatches()
+	if !e.search.selValid {
+		return matches
+	}
+	return slices.DeleteFunc(slices.Clone(matches), func(m searchMatch) bool { return !e.matchInScope(m) })
+}
+
+// HasSearchScope reports whether the active search still has the selection it
+// was scoped to (SearchOptions.InSelection). Without one, an InSelection search
+// finds in the whole document and replaces nothing.
+func (e *Editor) HasSearchScope() bool {
+	e.syncScope()
+	return e.search.selValid
+}
+
 // FindNext moves to the next match after the cursor (dir >= 0) or the last one
 // before it (dir < 0), selects it, and scrolls it into view, wrapping around the
-// document (around the scope, under InSelection); it reports whether any match
+// document (around the scope, under InSelection while there is one); it reports whether any match
 // was found. The search starts from the
 // cursor, not the previous match's index, so Find Next after clicking elsewhere
 // continues from where the user is looking.
 func (e *Editor) FindNext(dir int) bool {
-	matches := e.scanMatches()
-	if e.search.opts.InSelection {
-		// Only the scope's matches, so the search wraps within it.
-		matches = slices.DeleteFunc(slices.Clone(matches), func(m searchMatch) bool { return !e.matchInScope(m) })
-	}
+	matches := e.findableMatches()
 	if len(matches) == 0 {
 		e.search.found = false
 		return false
@@ -543,10 +627,7 @@ func (e *Editor) FindNext(dir int) bool {
 // occurrence. A match containing the caret wins over one ending at it, as
 // WordAtCursor prefers the word to the caret's right.
 func (e *Editor) FindAtCursor() bool {
-	matches := e.scanMatches()
-	if e.search.opts.InSelection {
-		matches = slices.DeleteFunc(slices.Clone(matches), func(m searchMatch) bool { return !e.matchInScope(m) })
-	}
+	matches := e.findableMatches()
 	row, col := e.cursorRow, e.cursorCol
 	if e.HasSelection() {
 		row, col, _, _ = e.selectionBounds()
@@ -569,6 +650,22 @@ func (e *Editor) FindAtCursor() bool {
 	}
 	e.search.found = true
 	e.selectMatch(matches[pick])
+	return true
+}
+
+// FindSelected makes the match the selection covers exactly the current one, as
+// if Find had selected it, and reports whether there is such a match (inside the
+// scope, under InSelection). Otherwise nothing changes. It is for a Replace whose
+// first press only finds: FindNext starts past the selection, so the occurrence
+// the user selected was replaced last.
+func (e *Editor) FindSelected() bool {
+	matches := e.scanMatches()
+	i := e.selectedIndex(matches)
+	if i < 0 || !e.matchInScope(matches[i]) {
+		return false
+	}
+	e.search.found = true
+	e.selectMatch(matches[i])
 	return true
 }
 
@@ -701,7 +798,7 @@ func (s *editorSearch) replacementFor(m searchMatch, line *lineSubmatches) (repl
 		}
 		line.locs = line.locs[1:]
 		if start == m.startCol && end == m.endCol {
-			return string(s.re.ExpandString(nil, s.opts.Replace, line.text, loc)), true
+			return string(s.re.ExpandString(nil, s.template, line.text, loc)), true
 		}
 	}
 	return "", false

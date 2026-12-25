@@ -137,6 +137,37 @@ func TestEditorBlockPasteSurvivesReadingAnotherSelection(t *testing.T) {
 	}
 }
 
+// SelectionText returns what SelectedText does and leaves the column mark alone:
+// reading another block does not take it, reading the same text as plain lines
+// does not clear it, and reading a block does not set it.
+func TestEditorSelectionTextLeavesTheColumnMark(t *testing.T) {
+	block := tcell.ModAlt | tcell.ModShift
+	e := newTestEditor("ab\ncd\na\nc")
+	press(e, tcell.KeyDown, block)
+	press(e, tcell.KeyRight, block)
+	if got := e.SelectionText(); got != "a\nc" || blockClip != "" {
+		t.Fatalf("SelectionText() = %q, mark %q; want the block, unmarked", got, blockClip)
+	}
+	clip := e.SelectedText()
+
+	e.GoToLine(0)
+	press(e, tcell.KeyRight, 0)
+	press(e, tcell.KeyDown, block)
+	press(e, tcell.KeyRight, block)
+	if got := e.SelectionText(); got != "b\nd" {
+		t.Fatalf("SelectionText() = %q, want the second block", got)
+	}
+	e.SelectRange(2, 0, 3, 1)
+	if got := e.SelectionText(); got != clip {
+		t.Fatalf("SelectionText() = %q, want %q", got, clip)
+	}
+	e.GoToLine(0)
+	e.Paste(clip)
+	if got := e.Text(); got != "aab\nccd\na\nc" {
+		t.Errorf("Text() = %q, want the first block pasted as a column", got)
+	}
+}
+
 // A block copied in one editor pastes as a block in another (two query tabs),
 // and a plain copy of the same text made in any editor since pastes as lines.
 func TestEditorBlockCopyPastesAsBlockInAnotherEditor(t *testing.T) {

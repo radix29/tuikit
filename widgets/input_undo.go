@@ -101,20 +101,20 @@ func (h *fieldHistory) trim() {
 // to undo. SetValue drops the history: a field re-aimed at another record must
 // not bring back the last one's text.
 func (f *InputField) Undo() {
-	h := &f.history
-	if f.disabled || h.done == 0 {
+	if !f.CanUndo() {
 		return
 	}
+	h := &f.history
 	h.done--
 	f.restore(h.steps[h.done].before)
 }
 
 // Redo puts back the edit the last Undo took.
 func (f *InputField) Redo() {
-	h := &f.history
-	if f.disabled || h.done == len(h.steps) {
+	if !f.CanRedo() {
 		return
 	}
+	h := &f.history
 	h.done++
 	f.restore(h.steps[h.done-1].after)
 }
@@ -143,3 +143,8 @@ func (f *InputField) historyKey(redo bool) bool {
 	}
 	return true
 }
+
+// CanUndo and CanRedo report whether Undo and Redo would do anything, for a
+// host's menu to grey them.
+func (f *InputField) CanUndo() bool { return !f.disabled && f.history.done > 0 }
+func (f *InputField) CanRedo() bool { return !f.disabled && f.history.done < len(f.history.steps) }

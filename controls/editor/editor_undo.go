@@ -44,7 +44,48 @@ type editorState struct {
 	// wherever the user had moved since the edit, the redone text off screen.
 	afterRow int
 	afterCol int
+	// sel and afterSel are the selections that go with the two cursors: Undo gives
+	// back the text a deletion or a typed key replaced selected, as it was. Redo
+	// selects nothing, so afterSel is set only on a step redo will reverse.
+	sel      stepSelection
+	afterSel stepSelection
 	bytes    int
+}
+
+// stepSelection is a selection an undo step restores, its cursor end being the
+// step's cursor. The zero value is none.
+type stepSelection struct {
+	ok, block bool
+	row, col  int // the anchor
+	// caret says the block was the zero-width one a block edit leaves, at display
+	// column x (blockCaretState).
+	caret bool
+	x     int
+}
+
+func (e *Editor) stepSelection() stepSelection {
+	if !e.HasSelection() {
+		return stepSelection{}
+	}
+	s := stepSelection{ok: true, block: e.selBlock, row: e.selAnchorRow, col: e.selAnchorCol}
+	s.x, s.caret = e.blockCaretX()
+	return s
+}
+
+// restoreSelection selects what s recorded, or nothing. The document and cursor
+// must be back as they were when it was recorded: the anchor is not checked
+// against them. Wrap mode, if switched on since, has no block selection.
+func (e *Editor) restoreSelection(s stepSelection) {
+	e.selecting, e.selBlock = false, false
+	if !s.ok || (s.block && e.wrapMode) {
+		return
+	}
+	e.selecting, e.selBlock = true, s.block
+	e.selAnchorRow, e.selAnchorCol = s.row, s.col
+	if s.caret {
+		e.blockCaret = blockCaretState{ok: true, version: e.doc.Version(),
+			ar: s.row, ac: s.col, cr: e.cursorRow, cc: e.cursorCol, x: s.x}
+	}
 }
 
 // cloneLines deep-copies lines so an undo step never aliases the document:
@@ -131,6 +172,7 @@ func (e *Editor) openStep(lo, hi int) {
 		docLen:    e.doc.Len(),
 		cursorRow: e.cursorRow,
 		cursorCol: e.cursorCol,
+		sel:       e.stepSelection(),
 	}
 	st.bytes = linesBytes(st.old)
 	e.undoStack = append(e.undoStack, st)
@@ -279,17 +321,19 @@ func (e *Editor) applyStep(st editorState) editorState {
 		cursorCol: st.afterCol,
 		afterRow:  st.cursorRow,
 		afterCol:  st.cursorCol,
+		sel:       st.afterSel,
+		afterSel:  st.sel,
 	}
 	inv.bytes = linesBytes(inv.old)
 	e.doc.replaceRange(st.row, st.newLen, st.old)
 	e.cursorRow, e.cursorCol = st.cursorRow, st.cursorCol
+	// The present selection goes, whether or not the step has one: its anchor may
+	// name a row the step just removed, and the next read of it (typing,
+	// SelectedText, Cut) indexed past the document. Clamping the anchor instead
+	// would keep a selection the user never made over text that just changed.
+	// Before clampCursor, which leaves a block's virtual column alone.
+	e.restoreSelection(st.sel)
 	e.clampCursor()
-	// The selection goes: its anchor may name a row the step just removed, and the
-	// next read of it (typing, SelectedText, Cut) indexed past the document. The key
-	// path dropped it afterwards anyway; Undo/Redo from the Edit menu did not.
-	// Clamping the anchor instead would keep a selection the user never made over
-	// text that just changed.
-	e.selecting, e.selBlock = false, false
 	return inv
 }
 

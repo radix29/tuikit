@@ -122,8 +122,8 @@ const (
 	// keyFired: the key went to a callback (Ctrl+Space), which changes nothing
 	// HandleKey can compare; the selection is kept.
 	keyFired
-	// keyUnbound: no binding. The selection is dropped as for any key, and nothing
-	// else runs.
+	// keyUnbound: no binding. Nothing changes, the selection included, except that
+	// Escape drops it.
 	keyUnbound
 	// keyDeclined: a binding switched off (Ctrl+/ with no comment prefix set).
 	// Nothing changes at all.
@@ -173,13 +173,14 @@ var editorKeys = map[tcell.Key]keyBinding{
 }
 
 // keyUndo is Ctrl+Z, and redo as Ctrl+Shift+Z on terminals that report the Shift.
+// An undo leaves the selection its step restored; one too many keeps it.
 func (e *Editor) keyUndo(k keyCtx) keyOutcome {
 	if k.shift {
 		e.redo()
-	} else {
-		e.undo()
+		return keyActed
 	}
-	return keyActed
+	e.undo()
+	return keyKeptSelection
 }
 
 // keyBindingFor is ev's row in editorKeys, or keyText for a key absent there.
@@ -233,7 +234,8 @@ func (e *Editor) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 	if out == keyDeclined {
 		return false, false
 	}
-	if (out == keyActed || out == keyUnbound) && !extending {
+	// Escape has no binding, but ends a selection and column mode.
+	if (out == keyActed && !extending) || (out == keyUnbound && ev.Key() == tcell.KeyEscape) {
 		e.selecting = false
 		e.selBlock = false
 	}
@@ -381,22 +383,27 @@ func (e *Editor) keyEnd(k keyCtx) keyOutcome {
 	return keyActed
 }
 
-func (e *Editor) keyPgUp(keyCtx) keyOutcome {
-	if e.wrapMode {
-		e.moveVisualRows(-e.contentH())
-		return keyActed
-	}
-	e.cursorRow = max(0, e.cursorRow-e.contentH())
-	e.cursorCol = e.colForDesired()
-	return keyActed
-}
+func (e *Editor) keyPgUp(keyCtx) keyOutcome { return e.keyPage(-1) }
 
-func (e *Editor) keyPgDn(keyCtx) keyOutcome {
+func (e *Editor) keyPgDn(keyCtx) keyOutcome { return e.keyPage(1) }
+
+// keyPage is PgUp (dir -1) and PgDn (dir 1): view and caret move a page together,
+// so the caret keeps its screen row. Moving the caret alone left the scrolling to
+// ensureCursorVisible, which scrolls the least it can: one line for the first PgDn
+// from the top. PgDn stops at a full last page, but never pulls back a view
+// wheeled past it.
+func (e *Editor) keyPage(dir int) keyOutcome {
+	page := e.contentH()
+	if dir < 0 {
+		e.scrollRow = max(0, e.scrollRow-page)
+	} else {
+		e.scrollRow = max(e.scrollRow, min(e.scrollRows()-page, e.scrollRow+page))
+	}
 	if e.wrapMode {
-		e.moveVisualRows(e.contentH())
+		e.moveVisualRows(dir * page)
 		return keyActed
 	}
-	e.cursorRow = min(e.doc.Len()-1, e.cursorRow+e.contentH())
+	e.cursorRow = core.Clamp(e.cursorRow+dir*page, 0, e.doc.Len()-1)
 	e.cursorCol = e.colForDesired()
 	return keyActed
 }

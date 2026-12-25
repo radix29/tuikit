@@ -771,6 +771,7 @@ selection and Escape. Hosts do not compensate with their own popup geometry.
   whole run. A field with no history declines the keys, so a `PropertySheet`
   reverts the page from it; one with any claims them even when used up, so one
   press too many can't revert the page. `SetValue` drops the history.
+  `CanUndo`/`CanRedo` (`Editor` has them too) are for greying a host's menu.
 - **Ctrl+letter is matched in its `KeyCtrlA..KeyCtrlZ` form, after
   `core.NormalizeKey`.** tcell reports Ctrl+Shift+<letter>, and every
   Ctrl+<letter> under `tcell.OptAdvancedKeys(true)`, as `KeyRune`+`ModCtrl`.
@@ -1080,6 +1081,8 @@ and TabGroup's separate discard flag, without a new host or dependency edge.
   a keystroke joins the newest step only at the document version and caret the
   previous one left. Code that moves the caret without going through a key calls
   `BreakUndoRun`; so does a host on saving, or Undo skips the saved text.
+- **Undo restores the selection its step was pushed with** (`stepSelection`):
+  push the step before dropping the selection. Redo selects nothing.
 - **Call `SetIndentWidth` at construction, before any `SetText`** — `SetText`
   expands tabs at the current width, so a later change reads as an edit to a
   host comparing text. A runtime change doesn't re-expand existing text.

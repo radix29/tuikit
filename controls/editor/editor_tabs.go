@@ -156,12 +156,34 @@ type tabCols struct {
 	marks bool
 }
 
-// isInvisible reports whether SetMarkInvisibles marks r.
-func isInvisible(r rune) bool { return r == '\u00A0' || isZeroWidthInvisible(r) }
+// isInvisible reports whether SetMarkInvisibles marks r: a zero-width invisible,
+// or the no-break space or its narrow form.
+func isInvisible(r rune) bool { return r == '\u00A0' || r == '\u202F' || isZeroWidthInvisible(r) }
 
 // isZeroWidthInvisible reports whether r is an invisible that core gives no
-// column. The no-break space has one already.
-func isZeroWidthInvisible(r rune) bool { return r == '\u200B' || r == '\uFEFF' }
+// column. The no-break spaces have one already. U+200C and U+200D are left out:
+// scripts and emoji sequences need them, and U+200D joins a cluster.
+func isZeroWidthInvisible(r rune) bool {
+	switch {
+	case r < 0x20:
+		return r != '\t'
+	case r < 0x7F:
+		return false
+	case r <= 0x9F: // DEL and the C1 controls
+		return true
+	}
+	switch r {
+	case '\u00AD', // soft hyphen
+		'\u200B',           // zero-width space
+		'\u200E', '\u200F', // direction marks
+		'\u202A', '\u202B', '\u202C', '\u202D', '\u202E', // direction embeddings and overrides
+		'\u2060',                               // word joiner
+		'\u2066', '\u2067', '\u2068', '\u2069', // direction isolates
+		'\uFEFF': // byte order mark
+		return true
+	}
+	return false
+}
 
 // own reports whether r is measured here rather than by core.
 func (t tabCols) own(r rune) bool { return r == '\t' || t.marks && isZeroWidthInvisible(r) }
