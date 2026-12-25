@@ -122,8 +122,8 @@ const (
 	// keyFired: the key went to a callback (Ctrl+Space), which changes nothing
 	// HandleKey can compare; the selection is kept.
 	keyFired
-	// keyUnbound: no binding. The selection is dropped as for any key, and nothing
-	// else runs.
+	// keyUnbound: no binding. Nothing changes, the selection included, except that
+	// Escape drops it.
 	keyUnbound
 	// keyDeclined: a binding switched off (Ctrl+/ with no comment prefix set).
 	// Nothing changes at all.
@@ -233,7 +233,8 @@ func (e *Editor) applyKey(ev *tcell.EventKey) (bound, fired bool) {
 	if out == keyDeclined {
 		return false, false
 	}
-	if (out == keyActed || out == keyUnbound) && !extending {
+	// Escape has no binding, but ends a selection and column mode.
+	if (out == keyActed && !extending) || (out == keyUnbound && ev.Key() == tcell.KeyEscape) {
 		e.selecting = false
 		e.selBlock = false
 	}

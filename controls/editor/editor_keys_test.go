@@ -86,6 +86,53 @@ func TestEditorKeysThatKeepTheSelection(t *testing.T) {
 	}
 }
 
+// A key the editor has no binding for keeps a linear or column selection, wrapped
+// or not; Escape, unbound too, ends it. Neither counts as handled.
+func TestEditorUnboundKeysKeepTheSelection(t *testing.T) {
+	for name, tc := range map[string]struct {
+		ev    *tcell.EventKey
+		drops bool
+	}{
+		"F2":     {ev: tuikittest.Key(tcell.KeyF2, tcell.ModNone)},
+		"Insert": {ev: tuikittest.Key(tcell.KeyInsert, tcell.ModNone)},
+		"Ctrl+B": {ev: tuikittest.Key(tcell.KeyCtrlB, tcell.ModCtrl)},
+		"Ctrl+K": {ev: tuikittest.Rune('k', tcell.ModCtrl)},
+		"Alt+X":  {ev: tuikittest.Rune('x', tcell.ModAlt)},
+		"Escape": {ev: tuikittest.Key(tcell.KeyEscape, tcell.ModNone), drops: true},
+	} {
+		for _, sel := range []struct {
+			name        string
+			mod         tcell.ModMask
+			block, wrap bool
+		}{
+			{name: "linear", mod: tcell.ModShift},
+			{name: "linear wrapped", mod: tcell.ModShift, wrap: true},
+			{name: "column", mod: tcell.ModAlt | tcell.ModShift, block: true},
+		} {
+			t.Run(name+"/"+sel.name, func(t *testing.T) {
+				e := newTestEditor("one\ntwo\nthree")
+				e.SetWrapMode(sel.wrap)
+				e.HandleKey(tuikittest.Key(tcell.KeyDown, sel.mod))
+				e.HandleKey(tuikittest.Key(tcell.KeyRight, sel.mod))
+				before := e.keyState()
+				if !before.hasSel || before.selBlock != sel.block {
+					t.Fatalf("precondition: hasSel %v, selBlock %v", before.hasSel, before.selBlock)
+				}
+				if e.HandleKey(tc.ev) {
+					t.Error("HandleKey reported the key as handled")
+				}
+				if tc.drops {
+					if e.HasSelection() || e.selBlock {
+						t.Errorf("still selected: %v, column mode: %v", e.HasSelection(), e.selBlock)
+					}
+				} else if got := e.keyState(); got != before {
+					t.Errorf("state %+v, want %+v", got, before)
+				}
+			})
+		}
+	}
+}
+
 // TestEditorHomeTogglesFirstNonBlank: Home goes to the line's first non-blank
 // character, and to column 0 when already there, as in SSMS.
 func TestEditorHomeTogglesFirstNonBlank(t *testing.T) {
