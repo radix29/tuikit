@@ -1,6 +1,7 @@
 package propsheet
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/radix29/gokit/slicex"
@@ -118,6 +119,7 @@ func NewListEditor[E comparable](spec ListEditorSpec[E]) *ListEditor[E] {
 		label = "New " + spec.Noun
 	}
 	l.name = Text(label, "", spec.NameWidth)
+	l.name.SetValidate(NotAdded(spec.Noun, "Add"))
 	l.buttons = Buttons(widgets.NewButton("Add", l.add), widgets.NewButton("Remove", l.remove))
 	return l
 }
@@ -228,9 +230,23 @@ func (l *ListEditor[E]) GridRow() *GridRow        { return l.gridRow }
 func (l *ListEditor[E]) Hint() *HintRow           { return l.hint }
 
 // AddRemoveRows is the "Add or remove" section: its heading, the name field,
-// the Add and Remove buttons and the hint.
+// the Add and Remove buttons and the hint. The name field refuses to be saved
+// over (NotAdded).
 func (l *ListEditor[E]) AddRemoveRows() []Row {
 	return []Row{Section("Add or remove"), l.name, l.buttons, l.hint}
+}
+
+// NotAdded is the validator (TextRow.SetValidate) of a field whose text only
+// counts once button is pressed, noun being what it names: any text still in it
+// is refused. Without it the field makes the form dirty and passes Validate, so
+// OK drops the typed name and reports success.
+func NotAdded(noun, button string) func(string) error {
+	return func(v string) error {
+		if v = strings.TrimSpace(v); v != "" {
+			return fmt.Errorf("the %s %s is typed but not added: press %s, or clear the name", noun, v, button)
+		}
+		return nil
+	}
 }
 
 // NewForm is NewForm(rows...) with the editor's Commit as its commit hook.

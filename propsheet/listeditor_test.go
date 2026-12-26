@@ -215,3 +215,32 @@ func TestListEditorArticle(t *testing.T) {
 		t.Error("Article did not override the vowel rule")
 	}
 }
+
+// A name typed and never added makes the form dirty, so OK saved without it and
+// reported success. Validate refuses it, naming it, until it is added or cleared.
+func TestListEditorRefusesANameTypedButNotAdded(t *testing.T) {
+	fx := newLEFixture("", "a")
+	f := fx.l.NewForm(append([]Row{fx.l.GridRow(), fx.detail}, fx.l.AddRemoveRows()...)...)
+	const want = "the account b is typed but not added: press Add, or clear the name"
+
+	fx.l.name.Edit(" b ")
+	if err := f.Validate(); err == nil || err.Error() != want {
+		t.Errorf("typed name: Validate = %v, want %q", err, want)
+	}
+	for _, v := range []string{"  ", ""} {
+		fx.l.name.Edit(v)
+		if err := f.Validate(); err != nil {
+			t.Errorf("name %q refused: %v", v, err)
+		}
+	}
+	fx.l.name.Edit("b")
+	f.Revert()
+	if err := f.Validate(); err != nil {
+		t.Errorf("reverted name refused: %v", err)
+	}
+	fx.l.name.Edit("b")
+	fx.l.add()
+	if err := f.Validate(); err != nil || len(fx.items) != 2 {
+		t.Errorf("added name: Validate = %v with %d items, want nil with 2", err, len(fx.items))
+	}
+}
