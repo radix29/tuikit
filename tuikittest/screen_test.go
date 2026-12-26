@@ -5,6 +5,7 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
+	"github.com/radix29/tuikit/loop"
 )
 
 func TestFindReportsScreenColumnsPastWideGlyphs(t *testing.T) {
@@ -37,5 +38,18 @@ func TestEventBuildersCombineModifiers(t *testing.T) {
 	}
 	if x, y := Press(3, 4).Position(); x != 3 || y != 4 {
 		t.Errorf("Press position = %d,%d", x, y)
+	}
+}
+
+// A component under test may post a result from a goroutine, which wakes the
+// screen: that must be dropped, not panic.
+func TestScreenTakesAPostersWake(t *testing.T) {
+	var p loop.Poster
+	p.SetScreen(NewScreen(1, 1))
+	ran := false
+	p.Post(func() { ran = true })
+	p.Drain()
+	if !ran {
+		t.Error("the posted callback did not run")
 	}
 }

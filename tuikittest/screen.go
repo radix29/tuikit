@@ -3,6 +3,7 @@ package tuikittest
 import (
 	"strings"
 
+	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
 )
 
@@ -20,6 +21,12 @@ func NewScreen(w, h int) *Screen { return &Screen{core.NewBuffer(w, h)} }
 // SetSize replaces the screen with a blank w×h one, as a terminal resize
 // would (tcell.Screen); whatever holds the Screen sees the new Size.
 func (s *Screen) SetSize(w, h int) { s.Buffer = core.NewBuffer(w, h) }
+
+// EventQ is a nil channel: a Screen has no event loop, so a non-blocking send
+// (loop.Poster.Wake) drops the event. The embedded Buffer would panic instead,
+// on whichever background goroutine posted a result, and take the test binary
+// down when its recovery posted again.
+func (s *Screen) EventQ() chan tcell.Event { return nil }
 
 // Snapshot returns every row, right-trimmed, joined by newlines: a compact
 // golden for a whole draw.
