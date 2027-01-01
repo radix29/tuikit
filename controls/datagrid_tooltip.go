@@ -5,7 +5,6 @@ import (
 
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
 )
 
 type gridCellTooltip struct {
@@ -155,23 +154,5 @@ func (g *DataGrid) drawCellTooltip(s tcell.Screen) {
 	if len(lines) == 0 {
 		return
 	}
-	width := 0
-	for _, line := range lines {
-		width = max(width, core.DisplayWidthAtMost(line, innerWidth))
-	}
-	width += 2
-	height := len(lines) + 2
-	x := core.Clamp(g.cellTip.x, 1, max(1, sw-width-1))
-	y := g.cellTip.y + 1
-	if y+height > sh {
-		y = g.cellTip.y - height
-	}
-	y = core.Clamp(y, 0, sh-height)
-	rect := core.Rect{X: x, Y: y, W: width, H: height}
-	style := theme.StyleTooltip()
-	core.FillRect(s, rect, ' ', style)
-	core.DrawBox(s, rect, theme.StyleCellTooltipBorder())
-	for i, line := range lines {
-		core.DrawTextClipped(s, x+1, y+1+i, width-2, style, line)
-	}
+	core.DrawTooltip(s, g.cellTip.x, g.cellTip.y, lines)
 }

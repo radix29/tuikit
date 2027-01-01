@@ -28,6 +28,7 @@ func readOnlySafeKey(ev *tcell.EventKey) bool {
 // Ctrl+Z with nothing to undo answer false, so a host (propsheet.Form) can use
 // the key for its own navigation. A key the editor doesn't bind is false too.
 func (e *Editor) HandleKey(ev *tcell.EventKey) bool {
+	e.hover.text = ""
 	// Ctrl+letter arrives as KeyRune+ModCtrl under advanced key reporting and
 	// for Ctrl+Shift chords; the key table binds the KeyCtrlA..KeyCtrlZ form.
 	ev = core.NormalizeKey(ev)
@@ -736,6 +737,7 @@ func (e *Editor) dragText(mx, my int) {
 
 // HandleMouse handles mouse events.
 func (e *Editor) HandleMouse(ev *tcell.EventMouse) bool {
+	e.trackHover(ev)
 	// A release ends the gesture wherever it lands, so a drag ending outside the
 	// editor leaves nothing latched.
 	if ev.Buttons() == tcell.ButtonNone {

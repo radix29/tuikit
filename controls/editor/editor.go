@@ -239,6 +239,9 @@ type Editor struct {
 	completionSuppressRow int
 	completionSuppressCol int
 
+	// hover is the pointer's passive hint; see editor_hover.go.
+	hover editorHover
+
 	// search holds the active find/replace pattern and match list; zero means no
 	// search.
 	search editorSearch

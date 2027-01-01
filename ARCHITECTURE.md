@@ -1113,7 +1113,8 @@ tuikit/
 ├── theme/      Colour palette + derived tcell.Style helpers — palette.go (built-ins: Default, Light, Classic, MC, MCRetro and Norton), styles.go (tree selection/current, menu, grid and editor-line styles included), raised.go (contrast-preserving action tint)
 ├── core/       Rect geometry, drawing primitives, string/int helpers
 │             — geometry.go (Rect, SplitColumns: equal columns with a
-│               gutter), screen.go, drawing.go, box.go (BoxArms/BoxRune/
+│               gutter), screen.go, drawing.go, tooltip.go (DrawTooltip: the
+│               passive hint box grid, form and editor hovers share), box.go (BoxArms/BoxRune/
 │               BoxArmsOf: light box-drawing lines joined in one cell),
 │               strutil.go (width, ClippedTextWidth,
 │               truncate, wrap, pad; FormatThousands; FormatBytes: a
@@ -1345,6 +1346,8 @@ tuikit/
 │               SetIndentRule's; editor_pairs.go (SetPairFinder: the token
 │               at the caret and its partner, found by the host);
 │               editor_underline.go (SetUnderliner: spans the host questions);
+│               editor_hover.go (SetHoverProvider: a passive hint for the
+│               text under a resting pointer, found by the host);
 │               editor_tabs.go (SetTabExpansion: tabs in code become spaces,
 │               tabs in the spans the host calls data stay; the width helpers
 │               all document text is measured with, marked invisibles

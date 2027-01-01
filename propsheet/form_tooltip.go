@@ -3,7 +3,6 @@ package propsheet
 import (
 	"github.com/gdamore/tcell/v3"
 	"github.com/radix29/tuikit/core"
-	"github.com/radix29/tuikit/theme"
 )
 
 type staticRowTooltip struct {
@@ -79,28 +78,5 @@ func (f *Form) drawStaticTooltip(s tcell.Screen) {
 		return
 	}
 	sw, sh := s.Size()
-	if sw < 6 || sh < 5 {
-		return
-	}
-	innerWidth := min(76, sw-4)
-	lines := core.WrapParagraphsLimit(text, innerWidth, min(8, sh-4))
-	width := 0
-	for _, line := range lines {
-		width = max(width, core.DisplayWidth(line))
-	}
-	width += 2
-	height := len(lines) + 2
-	x := core.Clamp(f.staticTip.x, 1, max(1, sw-width-1))
-	y := f.staticTip.y + 1
-	if y+height > sh {
-		y = f.staticTip.y - height
-	}
-	y = core.Clamp(y, 0, sh-height)
-	rect := core.Rect{X: x, Y: y, W: width, H: height}
-	style := theme.StyleTooltip()
-	core.FillRect(s, rect, ' ', style)
-	core.DrawBox(s, rect, theme.StyleCellTooltipBorder())
-	for i, line := range lines {
-		core.DrawTextClipped(s, x+1, y+1+i, width-2, style, line)
-	}
+	core.DrawTooltip(s, f.staticTip.x, f.staticTip.y, core.WrapParagraphsLimit(text, min(76, sw-4), min(8, sh-4)))
 }

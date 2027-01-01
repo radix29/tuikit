@@ -719,11 +719,12 @@ func (e *Editor) completionRect() core.Rect {
 	return core.Rect{X: x, Y: y, W: w, H: h}
 }
 
-// DrawOverlay renders the open popup, if any. It floats independently of the
-// editor's rect, so a host laying the editor out beside another widget must draw
-// this last, as with DataGrid.DrawOverlay.
+// DrawOverlay renders the open popup, or else the hover hint, if any. It floats
+// independently of the editor's rect, so a host laying the editor out beside
+// another widget must draw this last, as with DataGrid.DrawOverlay.
 func (e *Editor) DrawOverlay(s tcell.Screen) {
 	if !e.completionOpen {
+		e.drawHover(s)
 		return
 	}
 	rect := e.completionRect()
